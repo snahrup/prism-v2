@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "dev:dashboard": "vite --config vite.dashboard.config.ts",
     "build:dashboard": "vite build --config vite.dashboard.config.ts",
     "start": "vite build && electron .",
     "preview": "vite preview",
