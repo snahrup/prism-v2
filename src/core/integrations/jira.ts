@@ -352,6 +352,53 @@ export class JiraClient {
     return statuses;
   }
 
+  // ── Internal: Issue Mapping ──────────────────────────────────
+
+  /**
+   * Map a raw Jira API issue response to our JiraIssue interface.
+   */
+  private mapIssue(raw: any): JiraIssue {
+    const f = raw.fields || {};
+    return {
+      key: raw.key,
+      summary: f.summary || '',
+      description: f.description ? this.extractADFText(f.description) : '',
+      status: { name: f.status?.name || '', id: f.status?.id || '' },
+      priority: { name: f.priority?.name || 'Medium' },
+      assignee: f.assignee
+        ? { displayName: f.assignee.displayName || '', emailAddress: f.assignee.emailAddress || '' }
+        : null,
+      created: f.created || '',
+      updated: f.updated || '',
+      duedate: f.duedate || null,
+      labels: f.labels || [],
+      issuetype: { name: f.issuetype?.name || 'Task' },
+      project: { key: f.project?.key || '', name: f.project?.name || '' },
+      parentKey: f.parent?.key || null,
+      subtaskCount: Array.isArray(f.subtasks) ? f.subtasks.length : 0,
+      timeTracking: f.timetracking
+        ? {
+            originalEstimate: f.timetracking.originalEstimate,
+            remainingEstimate: f.timetracking.remainingEstimate,
+            timeSpent: f.timetracking.timeSpent,
+            originalEstimateSeconds: f.timetracking.originalEstimateSeconds,
+            remainingEstimateSeconds: f.timetracking.remainingEstimateSeconds,
+            timeSpentSeconds: f.timetracking.timeSpentSeconds,
+          }
+        : undefined,
+      attachments: Array.isArray(f.attachment)
+        ? f.attachment.map((a: any) => ({
+            id: a.id,
+            filename: a.filename,
+            mimeType: a.mimeType,
+            content: a.content,
+            thumbnail: a.thumbnail || '',
+            size: a.size,
+          }))
+        : undefined,
+    };
+  }
+
   // ── Internal: HTTP Request with Retry ─────────────────────────
 
   private async request<T = any>(endpoint: string, opts?: RequestInit): Promise<T> {

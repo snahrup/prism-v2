@@ -183,6 +183,11 @@ export class AgentSupervisor {
     });
   }
 
+  /** Alias for restart() — used by IPC bridge */
+  async restartAgent(agentId: AgentId): Promise<void> {
+    return this.restart(agentId);
+  }
+
   // ── Health Queries ────────────────────────────────────────────
 
   getHealth(agentId: AgentId): AgentHealth | undefined {

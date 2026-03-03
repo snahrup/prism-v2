@@ -75,6 +75,7 @@ export interface TaskReport {
 }
 
 export interface VisionReport {
+  kind: 'vision-report';
   type: 'vision';
   agentId: 'vision';
   capture: VisionCapture;  // from agent-types.ts

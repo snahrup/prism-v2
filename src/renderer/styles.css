@@ -1,0 +1,54 @@
+@import '../shared/globals.css';
+
+/* ── Renderer-specific overrides ── */
+
+#root {
+  height: 100vh;
+  display: flex;
+  overflow: hidden;
+}
+
+/* ── Widget Styles ── */
+
+.widget-pill {
+  background: rgba(26, 23, 20, 0.85);
+  backdrop-filter: blur(20px) saturate(1.5);
+  border: 1px solid rgba(196, 112, 75, 0.15);
+  border-radius: 26px;
+}
+
+.widget-panel {
+  background: rgba(26, 23, 20, 0.92);
+  backdrop-filter: blur(20px) saturate(1.5);
+  border: 1px solid rgba(196, 112, 75, 0.12);
+  border-radius: var(--radius-lg);
+}
+
+.widget-bubble {
+  background: var(--bg-tertiary);
+  border-radius: var(--radius-md);
+  padding: 0.625rem 0.875rem;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+/* ── Electron Drag Regions ── */
+
+.titlebar-drag {
+  -webkit-app-region: drag;
+}
+
+.titlebar-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* ── Animations ── */
+
+@keyframes pulse-glow {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+
+.animate-pulse-glow {
+  animation: pulse-glow 2s ease-in-out infinite;
+}

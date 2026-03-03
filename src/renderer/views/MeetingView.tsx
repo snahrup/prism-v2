@@ -13,9 +13,9 @@ const STUB_CARDS: MeetingCoachingCard[] = [];
 
 interface MeetingViewProps {
   meetingPhase?: string;
-  meetingPrep?: unknown;
-  meetingDebrief?: unknown;
-  meetingInfo?: unknown;
+  meetingPrep?: string | Record<string, unknown>;
+  meetingDebrief?: string | Record<string, unknown>;
+  meetingInfo?: string | Record<string, unknown>;
   meetingStartedAt?: number;
   coachingCards?: MeetingCoachingCard[];
   onDismissCard?: (id: string) => void;

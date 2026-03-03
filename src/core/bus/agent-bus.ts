@@ -277,6 +277,8 @@ export class AgentBus extends EventEmitter {
         return 3;
       case 'digest-report':
         return 3;
+      case 'vision-report':
+        return 2;
       default:
         return 2;
     }

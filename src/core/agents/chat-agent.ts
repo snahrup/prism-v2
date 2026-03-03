@@ -394,7 +394,7 @@ ${directiveList}
         writeBlock: (label: string, value: string, reason: string) => this.writeBlock(label, value, reason),
       },
       bus: {
-        postReport: (agentId, report) => this.bus.postReport(agentId, report),
+        postReport: (agentId: AgentId, report: unknown) => this.bus.postReport(agentId, report as AgentReport),
       },
       observe: (summary, detail, reasoning) => this.observe(summary, detail, reasoning),
     };
@@ -510,6 +510,8 @@ ${directiveList}
         return report.digest.slice(0, 200);
       case 'task-report':
         return `${report.tasksExtracted} tasks extracted: ${report.taskIds.join(', ')}`;
+      case 'vision-report':
+        return `Vision capture with ${report.capture?.monitors?.length ?? 0} monitors`;
       default:
         return JSON.stringify(report).slice(0, 200);
     }

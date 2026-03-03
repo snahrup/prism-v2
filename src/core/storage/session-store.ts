@@ -120,6 +120,23 @@ export class SessionStore {
     return rows.map(r => JSON.parse(r.data) as Record<string, unknown>);
   }
 
+  /** Alias for listSessions — used by IPC bridge */
+  list(limit?: number): Array<Record<string, unknown>> {
+    return this.listSessions(limit ?? 50, 0);
+  }
+
+  /** Get a session by ID — returns metadata + digest */
+  get(sessionId: string): Record<string, unknown> | null {
+    const row = this.stmts.selectOneByType.get(sessionId, 'metadata') as { data: string } | undefined;
+    if (!row) return null;
+    const meta = JSON.parse(row.data) as Record<string, unknown>;
+    const digest = this.getDigest(sessionId);
+    if (digest) {
+      meta.digest = digest;
+    }
+    return meta;
+  }
+
   // ── Full-Text Search ────────────────────────────────────────
 
   searchTranscripts(query: string, limit = 20): Array<{ sessionId: string; snippet: string }> {

@@ -5,7 +5,7 @@
  * v2: Simplified prop surface — views consume PrismContext directly.
  */
 import { Suspense, lazy, Component, type ErrorInfo, type ReactNode } from 'react';
-import type { AppView, TranscriptEntry, ChatMessage, AssistantMode } from '@shared/types';
+import type { AppView, TranscriptEntry, ChatMessage, AssistantMode, ChatPayload } from '@shared/types';
 import type { PipelineStep } from '../hooks/useDigest';
 
 // Eager loads
@@ -78,7 +78,7 @@ export interface ViewRouterProps {
   sessionStartTime: number;
   deepgramStatus: string;
   isListening: boolean;
-  handleChat: (input: unknown) => void;
+  handleChat: (input: ChatPayload | string) => void | Promise<void>;
   activeWindow: string;
   wordCount: number;
   // Digest

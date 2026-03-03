@@ -312,6 +312,48 @@ export class MemoryBlockManager {
 
   // ── Introspection ─────────────────────────────────────────────
 
+  /**
+   * Get all blocks with their current state and schema metadata.
+   * Used by the IPC bridge for the blocks:getAll handler.
+   */
+  getAllBlocks(): Array<{ label: string; description: string; value: string; owner: string; readers: string[]; version: number; updatedAt: number; updatedBy: string }> {
+    const result: Array<{ label: string; description: string; value: string; owner: string; readers: string[]; version: number; updatedAt: number; updatedBy: string }> = [];
+    for (const [label, schema] of this.schemas) {
+      const state = this.workingMemory.getBlockState(label);
+      result.push({
+        label,
+        description: schema.description,
+        value: this.workingMemory.getBlock(label),
+        owner: schema.owner,
+        readers: schema.readers,
+        version: state?.version ?? 0,
+        updatedAt: state?.updatedAt ?? 0,
+        updatedBy: state?.updatedBy ?? schema.owner,
+      });
+    }
+    return result;
+  }
+
+  /**
+   * Get a specific block with its state and schema metadata.
+   * Used by the IPC bridge for the blocks:get handler.
+   */
+  getBlock(label: string): { label: string; description: string; value: string; owner: string; readers: string[]; version: number; updatedAt: number; updatedBy: string } | null {
+    const schema = this.schemas.get(label);
+    if (!schema) return null;
+    const state = this.workingMemory.getBlockState(label);
+    return {
+      label,
+      description: schema.description,
+      value: this.workingMemory.getBlock(label),
+      owner: schema.owner,
+      readers: schema.readers,
+      version: state?.version ?? 0,
+      updatedAt: state?.updatedAt ?? 0,
+      updatedBy: state?.updatedBy ?? schema.owner,
+    };
+  }
+
   /** Get a schema by label (for external callers that need metadata) */
   getSchema(label: string): MemoryBlockSchema | undefined {
     return this.schemas.get(label);
