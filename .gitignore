@@ -1,0 +1,1 @@
+node_modules/\ndist/\ndist-electron/\nrelease/\n.env\n*.db\n*.db-wal\n*.db-shm\n.prism-data/\n.DS_Store\nThumbs.db

@@ -16,7 +16,7 @@ export interface ToolRegistryConfig {
 }
 
 export const DEFAULT_AGENT_PERMISSIONS: Record<AgentId, string[]> = {
-  orchestrator: [
+  chat: [
     'jira:read', 'jira:write',
     'email:read', 'email:write',
     'calendar:read', 'calendar:write',
@@ -27,8 +27,16 @@ export const DEFAULT_AGENT_PERMISSIONS: Record<AgentId, string[]> = {
     'memory:all',
     'nexus:all',
   ],
-  analyst: ['memory:read'],
-  cortex: ['jira:read', 'email:read', 'calendar:read', 'memory:read', 'memory:write', 'nexus:read'],
-  digest: ['memory:read'],
-  task: ['jira:read', 'memory:read'],
+  listener: ['memory:read', 'memory:write'],
+  memory: ['jira:read', 'email:read', 'calendar:read', 'memory:all', 'nexus:all', 'notion:read'],
+  summary: ['memory:read'],
+  task: ['jira:read', 'jira:write', 'memory:read', 'calendar:read'],
+  vision: ['desktop:screenshot', 'memory:write'],
 };
+
+export interface ToolAttachment {
+  agentId: AgentId;
+  toolName: string;
+  attachedAt: number;
+  reason: string;
+}
