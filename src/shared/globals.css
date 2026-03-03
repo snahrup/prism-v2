@@ -1,0 +1,336 @@
+/* ── Prism v2 — Global Design System CSS ─────────────────────
+ * Claude Cowork-inspired zen workspace aesthetic
+ * Breathable spacing, warm tones, engineering grid foundation
+ * ────────────────────────────────────────────────────────── */
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Spectral:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── CSS Custom Properties ─────────────────────────────────── */
+
+:root {
+  /* Backgrounds — warm, never cold */
+  --bg-primary: #FDFCFA;
+  --bg-secondary: #F7F5F2;
+  --bg-tertiary: #F0EDE8;
+  --bg-elevated: #FFFFFF;
+
+  /* Text — warm grays */
+  --text-primary: #2D2A26;
+  --text-secondary: #6B6560;
+  --text-tertiary: #9C958E;
+  --text-inverse: #F5F3F0;
+  --text-accent: #C4704B;
+
+  /* Accents — organic, muted */
+  --accent-primary: #C4704B;
+  --accent-primary-hover: #B5613D;
+  --accent-primary-muted: rgba(196, 112, 75, 0.1);
+  --accent-secondary: #D4A574;
+  --accent-success: #6B8F71;
+  --accent-warning: #C4944B;
+  --accent-error: #B85C5C;
+  --accent-info: #7B8FA1;
+
+  /* Borders — extremely subtle */
+  --border-subtle: #E8E4DF;
+  --border-default: #D9D4CE;
+  --border-strong: #C4BFB8;
+
+  /* Agent identity */
+  --agent-chat: #C4704B;
+  --agent-listener: #7B8FA1;
+  --agent-memory: #8B6B9A;
+  --agent-summary: #6B8F71;
+  --agent-task: #C4944B;
+  --agent-vision: #5B8A8A;
+
+  /* Grid */
+  --grid-line: rgba(232, 228, 223, 0.25);
+
+  /* Shadows — dual-layer warm */
+  --shadow-sm: 0 1px 2px rgba(45, 42, 38, 0.04), 0 1px 3px rgba(45, 42, 38, 0.06);
+  --shadow-md: 0 2px 4px rgba(45, 42, 38, 0.04), 0 4px 12px rgba(45, 42, 38, 0.06);
+  --shadow-lg: 0 4px 8px rgba(45, 42, 38, 0.04), 0 8px 24px rgba(45, 42, 38, 0.08);
+
+  /* Typography */
+  --font-ui: 'Inter', 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-ai: 'Spectral', 'Georgia', 'Cambria', 'Times New Roman', serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', 'SF Mono', 'Consolas', monospace;
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+
+  /* Transitions */
+  --ease-default: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 120ms;
+  --duration-normal: 200ms;
+}
+
+/* ── Dark Mode ─────────────────────────────────────────────── */
+
+.dark, [data-theme="dark"] {
+  --bg-primary: #1A1916;
+  --bg-secondary: #242220;
+  --bg-tertiary: #2E2B28;
+  --bg-elevated: #363330;
+
+  --text-primary: #F5F3F0;
+  --text-secondary: #A8A29E;
+  --text-tertiary: #78716C;
+  --text-inverse: #2D2A26;
+
+  --border-subtle: #363330;
+  --border-default: #4A4641;
+  --border-strong: #5E5954;
+
+  --grid-line: rgba(74, 70, 65, 0.15);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.15), 0 1px 3px rgba(0, 0, 0, 0.20);
+  --shadow-md: 0 2px 4px rgba(0, 0, 0, 0.15), 0 4px 12px rgba(0, 0, 0, 0.20);
+  --shadow-lg: 0 4px 8px rgba(0, 0, 0, 0.15), 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
+/* ── Base Reset ────────────────────────────────────────────── */
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  font-family: var(--font-ui);
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  line-height: 1.6;
+  overflow: hidden;
+}
+
+/* ── Engineering Grid Background ───────────────────────────── */
+/* Faint graph paper — provides invisible alignment and rigor */
+
+.prism-grid-bg {
+  background-image:
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* ── Typography Classes ────────────────────────────────────── */
+
+/* AI messages — editorial serif with generous line-height */
+.ai-text {
+  font-family: var(--font-ai);
+  line-height: 1.75;
+  letter-spacing: 0.01em;
+}
+
+/* UI text — clean sans-serif */
+.ui-text {
+  font-family: var(--font-ui);
+  line-height: 1.5;
+}
+
+/* Monospace — code blocks, data, agent IDs */
+.mono-text {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  line-height: 1.5;
+}
+
+/* ── Message Bubbles ───────────────────────────────────────── */
+/* Warm, muted — never cold */
+
+.bubble-user {
+  background: var(--bg-tertiary);
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg);
+  padding: 0.875rem 1.125rem;
+}
+
+.bubble-ai {
+  background: transparent;
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-sm);
+  padding: 0.875rem 0;
+  font-family: var(--font-ai);
+  line-height: 1.75;
+}
+
+/* Dark mode glass-on-glass bubbles */
+.dark .bubble-user {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.dark .bubble-ai {
+  background: transparent;
+}
+
+/* ── Card / Panel Styling ──────────────────────────────────── */
+/* Breathable — no heavy borders, soft shadows */
+
+.prism-card {
+  background: var(--bg-elevated);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  padding: 1.5rem;
+}
+
+.prism-panel {
+  background: var(--bg-secondary);
+  border-radius: var(--radius-md);
+  padding: 1.25rem;
+}
+
+/* ── Sidebar ───────────────────────────────────────────────── */
+
+.prism-sidebar {
+  width: 240px;
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  padding: 1.5rem 0.75rem;
+  gap: 0.25rem;
+}
+
+.prism-sidebar-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--duration-fast) var(--ease-default);
+  border: none;
+  background: transparent;
+  width: 100%;
+  text-align: left;
+}
+
+.prism-sidebar-item:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.prism-sidebar-item.active {
+  background: var(--accent-primary-muted);
+  color: var(--accent-primary);
+}
+
+/* ── Agent Status Indicators ───────────────────────────────── */
+
+.agent-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.agent-dot.healthy { background: var(--accent-success); }
+.agent-dot.degraded { background: var(--accent-warning); }
+.agent-dot.unhealthy { background: var(--accent-error); }
+.agent-dot.stopped { background: var(--text-tertiary); }
+
+/* Pulse animation for active agents */
+.agent-dot.active {
+  animation: agent-pulse 2s ease-in-out infinite;
+}
+
+@keyframes agent-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.6; transform: scale(1.3); }
+}
+
+/* ── Observation Type Colors ───────────────────────────────── */
+
+.obs-block-modified { color: var(--accent-warning); }
+.obs-agent-message { color: var(--accent-info); }
+.obs-tool-invoked { color: var(--accent-secondary); }
+.obs-tool-result { color: var(--accent-secondary); }
+.obs-agent-decision { color: var(--accent-success); }
+.obs-failure { color: var(--accent-error); }
+.obs-recovery { color: var(--accent-success); }
+.obs-vision-capture { color: var(--agent-vision); }
+.obs-context-budget-trim { color: var(--text-tertiary); }
+
+/* ── Scrollbar Styling ─────────────────────────────────────── */
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-default);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+
+/* ── Widget Mode (Electron Acrylic) ────────────────────────── */
+
+.widget-pill {
+  background: rgba(0, 0, 0, 0.15);
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(20px);
+}
+
+.widget-panel {
+  background: rgba(20, 15, 10, 0.55);
+  border-radius: 0 0 16px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: none;
+}
+
+.widget-bubble {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* ── Utility Classes ───────────────────────────────────────── */
+
+.text-accent { color: var(--text-accent); }
+.text-secondary { color: var(--text-secondary); }
+.text-tertiary { color: var(--text-tertiary); }
+.bg-subtle { background: var(--bg-tertiary); }
+.border-subtle { border-color: var(--border-subtle); }
+
+/* Spacing utilities for the "breathable" aesthetic */
+.space-generous { padding: 2rem; gap: 1.5rem; }
+.space-relaxed { padding: 1.5rem; gap: 1rem; }
+.space-compact { padding: 1rem; gap: 0.75rem; }
+
+/* No-border card variant */
+.card-borderless {
+  background: var(--bg-elevated);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  border: none;
+}
