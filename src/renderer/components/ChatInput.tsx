@@ -9,6 +9,8 @@ import React, { useState, useRef, useCallback, useEffect } from 'react';
 import type { ChatPayload } from '@shared/types';
 import { CHAT_LIMITS } from '@shared/types';
 
+const MAX_TEXT_LENGTH = 32_000;
+
 // Language detection from file extension
 const EXTENSION_MAP: Record<string, string> = {
   '.ts': 'typescript', '.tsx': 'typescript', '.js': 'javascript', '.jsx': 'javascript',
@@ -79,6 +81,22 @@ export function ChatInput({ onSubmit, placeholder, disabled, compact, className 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const mountedRef = useRef(true);
+
+  // Track attachments in a ref so readFileAsAttachment always sees current count
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
+
+  // Revoke all outstanding object URLs on unmount
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      attachmentsRef.current.forEach(a => {
+        if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
+      });
+    };
+  }, []);
 
   // Auto-resize textarea
   useEffect(() => {
@@ -93,8 +111,10 @@ export function ChatInput({ onSubmit, placeholder, disabled, compact, className 
     const maxSize = type === 'image' ? CHAT_LIMITS.MAX_IMAGE_BYTES : CHAT_LIMITS.MAX_FILE_BYTES;
     if (file.size > maxSize) return;
 
-    const currentImages = attachments.filter(a => a.type === 'image').length;
-    const currentFiles = attachments.filter(a => a.type === 'file').length;
+    // Use ref to read current attachment counts (avoids stale closure)
+    const current = attachmentsRef.current;
+    const currentImages = current.filter(a => a.type === 'image').length;
+    const currentFiles = current.filter(a => a.type === 'file').length;
     if (type === 'image' && currentImages >= CHAT_LIMITS.MAX_IMAGES_PER_MESSAGE) return;
     if (type === 'file' && currentFiles >= CHAT_LIMITS.MAX_FILES_PER_MESSAGE) return;
 
@@ -103,29 +123,51 @@ export function ChatInput({ onSubmit, placeholder, disabled, compact, className 
     if (type === 'image') {
       const reader = new FileReader();
       reader.onload = async () => {
+        if (!mountedRef.current) return;
         const dataUrl = reader.result as string;
         let base64 = dataUrl.split(',')[1];
         base64 = await resizeImageIfNeeded(base64, file.type || 'image/png');
+        if (!mountedRef.current) return;
         const previewUrl = URL.createObjectURL(file);
-        setAttachments(prev => [...prev, {
-          id, type: 'image', filename: file.name || 'clipboard-paste.png',
-          base64, content: '', mediaType: file.type || 'image/png',
-          sizeBytes: file.size, previewUrl,
-        }]);
+        setAttachments(prev => {
+          // Re-check limit inside updater to handle concurrent adds
+          if (prev.filter(a => a.type === 'image').length >= CHAT_LIMITS.MAX_IMAGES_PER_MESSAGE) {
+            URL.revokeObjectURL(previewUrl);
+            return prev;
+          }
+          return [...prev, {
+            id, type: 'image', filename: file.name || 'clipboard-paste.png',
+            base64, content: '', mediaType: file.type || 'image/png',
+            sizeBytes: file.size, previewUrl,
+          }];
+        });
+      };
+      reader.onerror = () => {
+        console.warn('[ChatInput] Failed to read image file:', file.name);
       };
       reader.readAsDataURL(file);
     } else {
       const textReader = new FileReader();
       textReader.onload = () => {
-        setAttachments(prev => [...prev, {
-          id, type: 'file', filename: file.name,
-          base64: '', content: textReader.result as string,
-          mediaType: file.type || 'text/plain', sizeBytes: file.size,
-        }]);
+        if (!mountedRef.current) return;
+        setAttachments(prev => {
+          // Re-check limit inside updater to handle concurrent adds
+          if (prev.filter(a => a.type === 'file').length >= CHAT_LIMITS.MAX_FILES_PER_MESSAGE) {
+            return prev;
+          }
+          return [...prev, {
+            id, type: 'file', filename: file.name,
+            base64: '', content: textReader.result as string,
+            mediaType: file.type || 'text/plain', sizeBytes: file.size,
+          }];
+        });
+      };
+      textReader.onerror = () => {
+        console.warn('[ChatInput] Failed to read text file:', file.name);
       };
       textReader.readAsText(file);
     }
-  }, [attachments]);
+  }, []);
 
   const handlePaste = useCallback((e: React.ClipboardEvent) => {
     const items = e.clipboardData.items;
@@ -182,6 +224,7 @@ export function ChatInput({ onSubmit, placeholder, disabled, compact, className 
     const trimmed = text.trim();
     if (!trimmed && attachments.length === 0) return;
     if (disabled) return;
+    if (trimmed.length > MAX_TEXT_LENGTH) return;
 
     const payload: ChatPayload = { text: trimmed };
     const images = attachments.filter(a => a.type === 'image');
@@ -200,6 +243,7 @@ export function ChatInput({ onSubmit, placeholder, disabled, compact, className 
 
     onSubmit(payload);
     setText('');
+    // Revoke object URLs before clearing — use current state (in dependency array)
     attachments.forEach(a => { if (a.previewUrl) URL.revokeObjectURL(a.previewUrl); });
     setAttachments([]);
   }, [text, attachments, onSubmit, disabled]);
@@ -298,6 +342,7 @@ export function ChatInput({ onSubmit, placeholder, disabled, compact, className 
             cursor: 'pointer', fontSize: '0.875rem',
           }}
           title="Attach file or image"
+          aria-label="Attach file or image"
         >+</button>
         <input
           ref={fileInputRef} type="file" accept={FILE_ACCEPT}
@@ -308,13 +353,18 @@ export function ChatInput({ onSubmit, placeholder, disabled, compact, className 
         <textarea
           ref={textareaRef}
           value={text}
-          onChange={e => setText(e.target.value)}
+          onChange={e => {
+            const v = e.target.value;
+            if (v.length <= MAX_TEXT_LENGTH) setText(v);
+          }}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           placeholder={placeholder || 'Ask anything... (paste images with Ctrl+V)'}
           disabled={disabled}
           rows={1}
           className="ui-text"
+          aria-label="Chat message input"
+          maxLength={MAX_TEXT_LENGTH}
           style={{
             flex: 1, resize: 'none', background: 'transparent',
             border: 'none', outline: 'none', fontSize: '0.8125rem',
@@ -338,6 +388,7 @@ export function ChatInput({ onSubmit, placeholder, disabled, compact, className 
             transition: 'all var(--duration-fast) var(--ease-default)',
           }}
           title="Send (Enter)"
+          aria-label="Send message"
         >Send</button>
       </div>
     </div>

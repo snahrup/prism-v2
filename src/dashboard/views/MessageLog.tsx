@@ -1,8 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../lib/api-client';
 import type { SSEEvent } from '../lib/sse-client';
 import type { BusMessage, MessageType, MessagePriority } from '@shared/message-types';
-import type { AgentId } from '@shared/agent-types';
 
 const AGENT_COLORS: Record<string, string> = {
   chat: 'var(--agent-chat)',
@@ -34,6 +33,54 @@ const TYPE_COLORS: Record<MessageType, string> = {
 const AGENT_IDS = ['', 'chat', 'listener', 'memory', 'summary', 'task', 'vision', 'system', 'external'];
 const MSG_TYPES = ['', 'report', 'request', 'response', 'alert', 'directive-result', 'session-event'];
 
+/**
+ * Normalize the raw API response into a consistent shape.
+ * The API client unwraps `envelope.data` which is `{ messages, total }`.
+ * This helper coerces mixed BusMessage / CrossSessionMessage items into
+ * a BusMessage-compatible form.
+ */
+function normalizeMessageResponse(raw: unknown): { messages: BusMessage[]; total: number } {
+  let items: unknown[];
+  let total: number;
+
+  if (raw && typeof raw === 'object' && 'messages' in raw) {
+    const obj = raw as { messages: unknown[]; total?: number };
+    items = Array.isArray(obj.messages) ? obj.messages : [];
+    total = typeof obj.total === 'number' ? obj.total : items.length;
+  } else if (Array.isArray(raw)) {
+    items = raw;
+    total = raw.length;
+  } else {
+    items = [];
+    total = 0;
+  }
+
+  // Coerce each item into BusMessage shape — cross-session messages use
+  // different field names (e.g. `created` instead of `createdAt`, `content`
+  // instead of `payload`, `fromSessionId` instead of `fromAgent`).
+  const messages: BusMessage[] = items.map((item: any, idx) => {
+    if (item && typeof item === 'object' && 'msgId' in item) {
+      // Already a BusMessage
+      return item as BusMessage;
+    }
+    // Cross-session message — adapt to BusMessage shape
+    return {
+      msgId: item?.id ?? `cross-${idx}-${Date.now()}`,
+      fromAgent: (item?.fromSessionName ?? item?.fromSessionId ?? 'external') as BusMessage['fromAgent'],
+      toAgent: (item?.toSessionId ?? null) as BusMessage['toAgent'],
+      type: (item?.type ?? 'report') as BusMessage['type'],
+      priority: 2 as MessagePriority,
+      payload: item?.content ?? '',
+      requestId: undefined,
+      status: (item?.read ? 'processed' : 'delivered') as BusMessage['status'],
+      createdAt: item?.created ?? item?.createdAt ?? Date.now(),
+      processedAt: undefined,
+    };
+  });
+
+  return { messages, total };
+}
+
 interface Props {
   sseEvents: SSEEvent[];
 }
@@ -48,39 +95,53 @@ export function MessageLog({ sseEvents }: Props) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const LIMIT = 50;
+  const mountedRef = useRef(true);
+  const sseCountRef = useRef(0);
 
-  const fetchMessages = useCallback(async () => {
+  // Track mount status to prevent state updates after unmount
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  const fetchMessages = useCallback(async (showLoading = false) => {
+    if (showLoading) setLoading(true);
     try {
-      const data = await api.messages.list({
+      const raw = await api.messages.list({
         agentId: filterAgent || undefined,
         type: filterType || undefined,
         limit: LIMIT,
         offset: page * LIMIT,
       });
-      setMessages(data.messages);
-      setTotal(data.total);
+      if (!mountedRef.current) return;
+      const { messages: msgs, total: t } = normalizeMessageResponse(raw);
+      setMessages(msgs);
+      setTotal(t);
       setError(null);
     } catch (e) {
+      if (!mountedRef.current) return;
       setError(e instanceof Error ? e.message : 'Failed to fetch messages');
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, [filterAgent, filterType, page]);
 
+  // Initial fetch + polling
   useEffect(() => {
-    fetchMessages();
-    const interval = setInterval(fetchMessages, 15_000);
+    fetchMessages(true);
+    const interval = setInterval(() => fetchMessages(false), 15_000);
     return () => clearInterval(interval);
   }, [fetchMessages]);
 
-  // Refresh on new SSE message events
+  // Refresh on new SSE message events (debounced via ref comparison)
   useEffect(() => {
-    if (sseEvents.length > 0) {
-      fetchMessages();
+    if (sseEvents.length > 0 && sseEvents.length !== sseCountRef.current) {
+      sseCountRef.current = sseEvents.length;
+      fetchMessages(false);
     }
   }, [sseEvents.length, fetchMessages]);
 
-  const totalPages = Math.ceil(total / LIMIT);
+  const totalPages = Math.max(1, Math.ceil(total / LIMIT));
 
   return (
     <div style={{ maxWidth: '1400px' }}>
@@ -188,14 +249,17 @@ export function MessageLog({ sseEvents }: Props) {
         <div className="ui-text" style={{ color: 'var(--text-tertiary)', padding: '2rem 0' }}>No messages found.</div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-          {messages.map(msg => (
-            <MessageRow
-              key={msg.msgId}
-              msg={msg}
-              expanded={expandedId === msg.msgId}
-              onToggle={() => setExpandedId(expandedId === msg.msgId ? null : msg.msgId)}
-            />
-          ))}
+          {messages.map((msg, idx) => {
+            const id = msg.msgId ?? `msg-${idx}`;
+            return (
+              <MessageRow
+                key={id}
+                msg={msg}
+                expanded={expandedId === id}
+                onToggle={() => setExpandedId(expandedId === id ? null : id)}
+              />
+            );
+          })}
         </div>
       )}
     </div>
@@ -213,11 +277,12 @@ function MessageRow({
   expanded: boolean;
   onToggle: () => void;
 }) {
-  const fromColor = AGENT_COLORS[msg.fromAgent] ?? 'var(--text-secondary)';
+  const fromAgent = msg.fromAgent ?? 'unknown';
+  const fromColor = AGENT_COLORS[fromAgent] ?? 'var(--text-secondary)';
   const toColor = msg.toAgent ? (AGENT_COLORS[msg.toAgent] ?? 'var(--text-secondary)') : 'var(--text-tertiary)';
-  const typeColor = TYPE_COLORS[msg.type] ?? 'var(--text-secondary)';
+  const typeColor = msg.type ? (TYPE_COLORS[msg.type] ?? 'var(--text-secondary)') : 'var(--text-secondary)';
   const priority = PRIORITY_LABELS[msg.priority] ?? PRIORITY_LABELS[2];
-  const time = new Date(msg.createdAt);
+  const time = typeof msg.createdAt === 'number' ? new Date(msg.createdAt) : new Date();
 
   return (
     <div
@@ -249,7 +314,7 @@ function MessageRow({
 
         {/* From -> To */}
         <span className="mono-text" style={{ fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.25rem', minWidth: '10rem', flexShrink: 0 }}>
-          <span style={{ color: fromColor, fontWeight: 500 }}>{msg.fromAgent}</span>
+          <span style={{ color: fromColor, fontWeight: 500 }}>{fromAgent}</span>
           <span style={{ color: 'var(--text-tertiary)' }}>{'\u2192'}</span>
           <span style={{ color: toColor }}>{msg.toAgent ?? 'broadcast'}</span>
         </span>
@@ -265,12 +330,12 @@ function MessageRow({
           textAlign: 'center',
           flexShrink: 0,
         }}>
-          {msg.type}
+          {msg.type ?? '—'}
         </span>
 
         {/* Status */}
         <span className="mono-text" style={{ fontSize: '0.6875rem', color: 'var(--text-tertiary)', flexShrink: 0 }}>
-          {msg.status}
+          {msg.status ?? ''}
         </span>
       </div>
 
@@ -294,9 +359,9 @@ function MessageRow({
             {formatPayload(msg.payload)}
           </pre>
 
-          <div style={{ display: 'flex', gap: '1rem', marginTop: '0.5rem' }}>
+          <div style={{ display: 'flex', gap: '1rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
             <span className="mono-text" style={{ fontSize: '0.6875rem', color: 'var(--text-tertiary)' }}>
-              ID: {msg.msgId}
+              ID: {msg.msgId ?? '—'}
             </span>
             {msg.requestId && (
               <span className="mono-text" style={{ fontSize: '0.6875rem', color: 'var(--text-tertiary)' }}>

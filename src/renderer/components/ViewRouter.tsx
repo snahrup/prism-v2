@@ -7,6 +7,7 @@
 import { Suspense, lazy, Component, type ErrorInfo, type ReactNode } from 'react';
 import type { AppView, TranscriptEntry, ChatMessage, AssistantMode, ChatPayload } from '@shared/types';
 import type { PipelineStep } from '../hooks/useDigest';
+import type { MeetingCoachingCard } from '../hooks/useMeeting';
 
 // Eager loads
 import { ListeningView } from '../views/ListeningView';
@@ -15,6 +16,16 @@ import { SettingsView } from '../views/SettingsView';
 // Lazy loads
 const DigestView = lazy(() => import('../views/DigestView').then(m => ({ default: m.DigestView })));
 const MeetingView = lazy(() => import('../views/MeetingView').then(m => ({ default: m.MeetingView })));
+const CortexView = lazy(() => import('../views/CortexView'));
+const TaskBoardView = lazy(() => import('../views/TaskBoardView'));
+const JiraBoardView = lazy(() => import('../views/JiraBoardView'));
+const CalendarView = lazy(() => import('../views/CalendarView'));
+const WorkflowsView = lazy(() => import('../views/WorkflowsView'));
+const MemoryView = lazy(() => import('../views/MemoryView'));
+const ActionsView = lazy(() => import('../views/ActionsView'));
+const ActivityView = lazy(() => import('../views/ActivityView'));
+const VisionView = lazy(() => import('../views/VisionView'));
+const EmailTemplatesView = lazy(() => import('../views/EmailTemplatesView'));
 
 // Error boundary for individual views
 class ViewErrorBoundary extends Component<
@@ -23,6 +34,13 @@ class ViewErrorBoundary extends Component<
 > {
   state: { error: Error | null } = { error: null };
   static getDerivedStateFromError(error: Error) { return { error }; }
+  componentDidUpdate(prevProps: { viewName: string }) {
+    // Reset error state when navigating to a different view, so stale
+    // crash screens don't persist after the user switches away and back.
+    if (prevProps.viewName !== this.props.viewName && this.state.error) {
+      this.setState({ error: null });
+    }
+  }
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error(`[Prism] View "${this.props.viewName}" crashed:`, error, info.componentStack);
   }
@@ -69,7 +87,6 @@ export interface ViewRouterProps {
   isStreaming: boolean;
   thinkingText: string;
   agentStatus: string;
-  chatResponses: string[];
   chatMessages: ChatMessage[];
   chatStreaming: string;
   isChatStreaming: boolean;
@@ -81,6 +98,7 @@ export interface ViewRouterProps {
   handleChat: (input: ChatPayload | string) => void | Promise<void>;
   activeWindow: string;
   wordCount: number;
+  onToggleListening?: () => void;
   // Digest
   digestText: string;
   isDigesting: boolean;
@@ -88,6 +106,17 @@ export interface ViewRouterProps {
   onDigestBack: () => void;
   // Settings
   handleSettingsSaved: () => void;
+  // Meeting
+  meetingPhase: string;
+  meetingPrep: unknown;
+  meetingDebrief: unknown;
+  meetingInfo: unknown;
+  meetingStartedAt: number;
+  coachingCards: MeetingCoachingCard[];
+  onDismissCoachingCard: (id: string) => void;
+  onStartMeeting: () => void;
+  onEndMeeting: () => void;
+  onClearMeeting: () => void;
   // Errors
   errors: { id: string; msg: string }[];
   dismissError: (id: string) => void;
@@ -98,17 +127,18 @@ export default function ViewRouter(props: ViewRouterProps) {
   const goHome = () => setView('listening');
 
   return (
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0, overflow: 'hidden' }}>
     <Suspense fallback={
       <div style={{
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        height: '100%', color: 'var(--text-tertiary)',
+        flex: 1, color: 'var(--text-tertiary)',
       }}>
         <span className="ui-text">Loading...</span>
       </div>
     }>
       {/* Error banner */}
       {errors.length > 0 && (
-        <div style={{ marginBottom: '1rem', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+        <div style={{ flexShrink: 0, padding: '0.5rem 0.75rem', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
           {errors.map((err) => (
             <div key={err.id} style={{
               display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -141,7 +171,6 @@ export default function ViewRouter(props: ViewRouterProps) {
             isStreaming={props.isStreaming}
             thinkingText={props.thinkingText}
             agentStatus={props.agentStatus}
-            chatResponses={props.chatResponses}
             chatMessages={props.chatMessages}
             chatStreaming={props.chatStreaming}
             isChatStreaming={props.isChatStreaming}
@@ -153,30 +182,126 @@ export default function ViewRouter(props: ViewRouterProps) {
             onChat={props.handleChat}
             activeWindow={props.activeWindow}
             wordCount={props.wordCount}
+            onToggleListening={props.onToggleListening}
           />
         </ViewErrorBoundary>
       )}
 
       {view === 'meeting' && (
         <ViewErrorBoundary viewName="Meeting" onReset={goHome}>
-          <MeetingView />
+          <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-tertiary)' }}>Loading Meeting...</div>}>
+            <MeetingView
+              meetingPhase={props.meetingPhase}
+              meetingPrep={props.meetingPrep as string | Record<string, unknown>}
+              meetingDebrief={props.meetingDebrief as string | Record<string, unknown>}
+              meetingInfo={props.meetingInfo as string | Record<string, unknown>}
+              meetingStartedAt={props.meetingStartedAt}
+              coachingCards={props.coachingCards}
+              onDismissCard={props.onDismissCoachingCard}
+              onStartMeeting={props.onStartMeeting}
+              onEndMeeting={props.onEndMeeting}
+              onClearMeeting={props.onClearMeeting}
+            />
+          </Suspense>
         </ViewErrorBoundary>
       )}
 
       {view === 'digest' && (
         <ViewErrorBoundary viewName="Digest" onReset={goHome}>
-          <DigestView
-            digestText={props.digestText}
-            isDigesting={props.isDigesting}
-            transcript={props.transcript}
-            pipeline={props.digestPipeline}
-            onBack={props.onDigestBack}
-          />
+          <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-tertiary)' }}>Loading Digest...</div>}>
+            <DigestView
+              digestText={props.digestText}
+              isDigesting={props.isDigesting}
+              transcript={props.transcript}
+              pipeline={props.digestPipeline}
+              onBack={props.onDigestBack}
+            />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+
+      {view === 'cortex' && (
+        <ViewErrorBoundary viewName="Cortex" onReset={goHome}>
+          <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-tertiary)' }}>Loading Cortex...</div>}>
+            <CortexView onBack={goHome} />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+
+      {view === 'tasks' && (
+        <ViewErrorBoundary viewName="Tasks" onReset={goHome}>
+          <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-tertiary)' }}>Loading Tasks...</div>}>
+            <TaskBoardView onBack={goHome} />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+
+      {view === 'jira-board' && (
+        <ViewErrorBoundary viewName="Jira" onReset={goHome}>
+          <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-tertiary)' }}>Loading Jira...</div>}>
+            <JiraBoardView onBack={goHome} />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+
+      {view === 'calendar' && (
+        <ViewErrorBoundary viewName="Calendar" onReset={goHome}>
+          <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-tertiary)' }}>Loading Calendar...</div>}>
+            <CalendarView onBack={goHome} />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+
+      {view === 'workflows' && (
+        <ViewErrorBoundary viewName="Workflows" onReset={goHome}>
+          <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-tertiary)' }}>Loading Workflows...</div>}>
+            <WorkflowsView />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+
+      {view === 'memory' && (
+        <ViewErrorBoundary viewName="Memory" onReset={goHome}>
+          <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-tertiary)' }}>Loading Memory...</div>}>
+            <MemoryView onBack={goHome} />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+
+      {view === 'actions' && (
+        <ViewErrorBoundary viewName="Actions" onReset={goHome}>
+          <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-tertiary)' }}>Loading Actions...</div>}>
+            <ActionsView onBack={goHome} />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+
+      {view === 'activity' && (
+        <ViewErrorBoundary viewName="Activity" onReset={goHome}>
+          <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-tertiary)' }}>Loading Activity...</div>}>
+            <ActivityView onBack={goHome} />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+
+      {view === 'vision' && (
+        <ViewErrorBoundary viewName="Vision" onReset={goHome}>
+          <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-tertiary)' }}>Loading Vision...</div>}>
+            <VisionView onBack={goHome} />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+
+      {view === 'email-templates' && (
+        <ViewErrorBoundary viewName="Email Templates" onReset={goHome}>
+          <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-tertiary)' }}>Loading Email Templates...</div>}>
+            <EmailTemplatesView onBack={goHome} />
+          </Suspense>
         </ViewErrorBoundary>
       )}
 
       {/* Stub views for routes not yet ported */}
-      {['cortex', 'tasks', 'jira-board', 'email', 'calendar', 'teams', 'workflows'].includes(view) && (
+      {['email', 'teams'].includes(view) && (
         <ViewErrorBoundary viewName={view} onReset={goHome}>
           <div className="prism-grid-bg" style={{
             display: 'flex', flexDirection: 'column', alignItems: 'center',
@@ -200,5 +325,6 @@ export default function ViewRouter(props: ViewRouterProps) {
         </ViewErrorBoundary>
       )}
     </Suspense>
+    </div>
   );
 }

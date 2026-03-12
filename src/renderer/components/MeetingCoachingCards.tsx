@@ -68,13 +68,15 @@ export default function MeetingCoachingCards({ cards, onDismiss }: Props) {
             {/* Dismiss X */}
             <button
               onClick={() => onDismiss(card.id)}
+              aria-label={`Dismiss ${style.label} card`}
               style={{
                 position: 'absolute', top: '0.375rem', right: '0.375rem',
                 padding: '0.125rem', borderRadius: 'var(--radius-sm)',
                 color: 'var(--text-tertiary)', background: 'transparent',
                 border: 'none', cursor: 'pointer', fontSize: '0.875rem',
+                lineHeight: 1,
               }}
-            >x</button>
+            >&times;</button>
 
             {/* Header */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', marginBottom: '0.25rem' }}>

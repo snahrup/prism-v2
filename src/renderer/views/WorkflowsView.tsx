@@ -5,19 +5,15 @@
  * Lists, creates, triggers, and monitors automated workflows
  * with email template rendering and variable sources.
  */
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Timer, Play, Pause, Trash2, Plus, ChevronDown, ChevronRight,
+  Timer, Play, Pause, Trash2, ChevronDown, ChevronRight,
   Clock, CheckCircle, XCircle, AlertCircle, Loader2, RefreshCw,
 } from 'lucide-react';
 import type {
-  WorkflowDefinition, WorkflowExecution, WorkflowTriggerType,
+  WorkflowDefinition, WorkflowExecution,
 } from '../../shared/types';
-
-interface WorkflowsViewProps {
-  onBack: () => void;
-}
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -73,90 +69,140 @@ function statusColor(status: string): string {
   }
 }
 
+// ── Style constants (hoisted to avoid re-creation per render) ──
+
+const BTN_OUTLINE: React.CSSProperties = {
+  display: 'flex', alignItems: 'center', gap: '0.375rem',
+  padding: '0.375rem 0.75rem', fontSize: '0.75rem',
+  borderRadius: 'var(--radius-md)',
+  border: '1px solid var(--border-default)',
+  background: 'var(--bg-elevated)', color: 'var(--text-secondary)',
+  cursor: 'pointer', fontFamily: 'var(--font-ui)',
+};
+
+const ICON_BTN: React.CSSProperties = {
+  width: '28px', height: '28px',
+  display: 'flex', alignItems: 'center', justifyContent: 'center',
+  borderRadius: 'var(--radius-sm)', border: 'none',
+  background: 'transparent', color: 'var(--text-secondary)',
+  cursor: 'pointer', transition: 'background var(--duration-fast)',
+};
+
 // ── Component ────────────────────────────────────────────────
 
-export default function WorkflowsView({ onBack }: WorkflowsViewProps) {
+export default function WorkflowsView() {
   const [workflows, setWorkflows] = useState<WorkflowDefinition[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [executions, setExecutions] = useState<Record<string, WorkflowExecution[]>>({});
   const [triggering, setTriggering] = useState<string | null>(null);
 
-  const wfApi = (window as any).prism.workflows;
+  // Guard against state updates after unmount
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  const wfApi = (window as any).prism?.workflows;
 
   const loadWorkflows = useCallback(async () => {
-    if (!wfApi?.list) { setLoading(false); return; }
+    if (!wfApi?.list) {
+      if (mountedRef.current) {
+        setLoading(false);
+        setError('Workflow API not available. The workflows IPC bridge is not wired up.');
+      }
+      return;
+    }
     try {
       const list = await wfApi.list();
-      setWorkflows(list);
+      if (!mountedRef.current) return;
+      setWorkflows(Array.isArray(list) ? list : []);
+      setError(null);
     } catch (err) {
       console.error('[WorkflowsView] Failed to load workflows:', err);
+      if (mountedRef.current) setError(String(err));
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
-  }, []);
+  }, [wfApi]);
 
   useEffect(() => {
     loadWorkflows();
     if (!wfApi?.onExecuted) return;
     const unsub = wfApi.onExecuted((execution: WorkflowExecution) => {
+      if (!mountedRef.current) return;
       setExecutions((prev) => ({
         ...prev,
         [execution.workflowId]: [execution, ...(prev[execution.workflowId] || [])].slice(0, 20),
       }));
       loadWorkflows();
     });
-    return unsub;
-  }, [loadWorkflows]);
+    return () => { if (typeof unsub === 'function') unsub(); };
+  }, [loadWorkflows, wfApi]);
 
   const loadExecutions = useCallback(async (workflowId: string) => {
     if (!wfApi?.getExecutions) return;
     try {
       const execs = await wfApi.getExecutions(workflowId, 10);
-      setExecutions((prev) => ({ ...prev, [workflowId]: execs }));
+      if (!mountedRef.current) return;
+      setExecutions((prev) => ({ ...prev, [workflowId]: Array.isArray(execs) ? execs : [] }));
     } catch (err) {
       console.error('[WorkflowsView] Failed to load executions:', err);
     }
-  }, []);
+  }, [wfApi]);
 
   const toggleExpand = useCallback((id: string) => {
     setExpandedId((prev) => {
       const next = prev === id ? null : id;
-      if (next && !executions[id]) loadExecutions(id);
       return next;
     });
-  }, [executions, loadExecutions]);
+  }, []);
+
+  // Side-effect for loading executions when expanding, outside the state setter
+  useEffect(() => {
+    if (expandedId && !executions[expandedId]) {
+      loadExecutions(expandedId);
+    }
+  }, [expandedId, executions, loadExecutions]);
 
   const handleToggleEnabled = useCallback(async (id: string, enabled: boolean) => {
     if (!wfApi?.update) return;
-    try { await wfApi.update(id, { enabled: !enabled }); loadWorkflows(); }
-    catch (err) { console.error('[WorkflowsView] Toggle failed:', err); }
-  }, [loadWorkflows]);
+    try {
+      await wfApi.update(id, { enabled: !enabled });
+      if (mountedRef.current) loadWorkflows();
+    } catch (err) {
+      console.error('[WorkflowsView] Toggle failed:', err);
+    }
+  }, [wfApi, loadWorkflows]);
 
   const handleTrigger = useCallback(async (id: string) => {
     if (!wfApi?.trigger) return;
     setTriggering(id);
     try {
       await wfApi.trigger(id);
+      if (!mountedRef.current) return;
       loadWorkflows();
       if (expandedId === id) loadExecutions(id);
     } catch (err) {
       console.error('[WorkflowsView] Trigger failed:', err);
     } finally {
-      setTriggering(null);
+      if (mountedRef.current) setTriggering(null);
     }
-  }, [loadWorkflows, loadExecutions, expandedId]);
+  }, [wfApi, loadWorkflows, loadExecutions, expandedId]);
 
   const handleDelete = useCallback(async (id: string) => {
     if (!wfApi?.delete) return;
     try {
       await wfApi.delete(id);
+      if (!mountedRef.current) return;
       loadWorkflows();
       if (expandedId === id) setExpandedId(null);
     } catch (err) {
       console.error('[WorkflowsView] Delete failed:', err);
     }
-  }, [loadWorkflows, expandedId]);
+  }, [wfApi, loadWorkflows, expandedId]);
 
   // ── Render ────────────────────────────────────────────────
 
@@ -184,14 +230,30 @@ export default function WorkflowsView({ onBack }: WorkflowsViewProps) {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={loadWorkflows} style={btnOutline()}>
+          <button onClick={loadWorkflows} style={BTN_OUTLINE}>
             <RefreshCw className="w-3.5 h-3.5" /> Refresh
           </button>
         </div>
       </div>
 
+      {/* Error state */}
+      {error && (
+        <div style={{
+          margin: '1rem 1rem 0', padding: '0.75rem 1rem',
+          borderRadius: 'var(--radius-md)',
+          background: 'rgba(196, 107, 107, 0.08)',
+          border: '1px solid var(--accent-error)',
+          color: 'var(--accent-error)', fontSize: '0.8125rem',
+        }}>
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        </div>
+      )}
+
       {/* Empty state */}
-      {workflows.length === 0 && (
+      {!error && workflows.length === 0 && (
         <div className="flex-1 flex items-center justify-center">
           <div className="text-center" style={{ maxWidth: '24rem' }}>
             <Timer className="w-12 h-12 mx-auto" style={{ color: 'var(--text-tertiary)', opacity: 0.2, marginBottom: '1rem' }} />
@@ -268,13 +330,13 @@ export default function WorkflowsView({ onBack }: WorkflowsViewProps) {
 
                     {/* Action buttons */}
                     <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                      <button onClick={() => handleTrigger(wf.id)} disabled={triggering === wf.id} style={iconBtn()} title="Run now">
+                      <button onClick={() => handleTrigger(wf.id)} disabled={triggering === wf.id} style={ICON_BTN} title="Run now">
                         {triggering === wf.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
                       </button>
-                      <button onClick={() => handleToggleEnabled(wf.id, wf.enabled)} style={iconBtn()} title={wf.enabled ? 'Disable' : 'Enable'}>
+                      <button onClick={() => handleToggleEnabled(wf.id, wf.enabled)} style={ICON_BTN} title={wf.enabled ? 'Disable' : 'Enable'}>
                         {wf.enabled ? <Pause className="w-3.5 h-3.5" style={{ color: 'var(--accent-warning)' }} /> : <Play className="w-3.5 h-3.5" style={{ color: 'var(--accent-success)' }} />}
                       </button>
-                      <button onClick={() => handleDelete(wf.id)} style={{ ...iconBtn(), color: 'var(--accent-error)' }} title="Delete">
+                      <button onClick={() => handleDelete(wf.id)} style={{ ...ICON_BTN, color: 'var(--accent-error)' }} title="Delete">
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -327,12 +389,12 @@ export default function WorkflowsView({ onBack }: WorkflowsViewProps) {
                           </div>
 
                           {/* Variable sources */}
-                          {wf.actions.some((a) => Object.keys(a.variableSources).length > 0) && (
+                          {wf.actions.some((a) => a.variableSources && Object.keys(a.variableSources).length > 0) && (
                             <div>
                               <SectionLabel>Variable Sources</SectionLabel>
                               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.375rem' }}>
                                 {wf.actions.flatMap((a) =>
-                                  Object.entries(a.variableSources).map(([key, src]) => (
+                                  Object.entries(a.variableSources || {}).map(([key, src]) => (
                                     <div key={key} className="prism-panel" style={{ fontSize: '0.6875rem', padding: '0.375rem 0.5rem' }}>
                                       <span className="mono-text" style={{ color: 'var(--accent-primary)' }}>{`{{${key}}}`}</span>
                                       <span style={{ marginLeft: '0.375rem', color: 'var(--text-tertiary)' }}>{'<-'} {src.source}</span>
@@ -357,7 +419,7 @@ export default function WorkflowsView({ onBack }: WorkflowsViewProps) {
                                       {new Date(exec.started).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                                     </span>
                                     <span style={{ fontWeight: 500, color: statusColor(exec.status) }}>{exec.status}</span>
-                                    {exec.actionResults.length > 0 && (
+                                    {exec.actionResults && exec.actionResults.length > 0 && (
                                       <span style={{ color: 'var(--text-tertiary)', marginLeft: 'auto' }}>
                                         {exec.actionResults.filter((r) => r.status === 'success').length}/{exec.actionResults.length} actions
                                       </span>
@@ -404,27 +466,4 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
       {children}
     </h4>
   );
-}
-
-// ── Style helpers ────────────────────────────────────────────
-
-function btnOutline(): React.CSSProperties {
-  return {
-    display: 'flex', alignItems: 'center', gap: '0.375rem',
-    padding: '0.375rem 0.75rem', fontSize: '0.75rem',
-    borderRadius: 'var(--radius-md)',
-    border: '1px solid var(--border-default)',
-    background: 'var(--bg-elevated)', color: 'var(--text-secondary)',
-    cursor: 'pointer', fontFamily: 'var(--font-ui)',
-  };
-}
-
-function iconBtn(): React.CSSProperties {
-  return {
-    width: '28px', height: '28px',
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    borderRadius: 'var(--radius-sm)', border: 'none',
-    background: 'transparent', color: 'var(--text-secondary)',
-    cursor: 'pointer', transition: 'background var(--duration-fast)',
-  };
 }

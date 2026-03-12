@@ -18,13 +18,20 @@ interface MessageRow {
 }
 
 function rowToBusMessage(row: MessageRow): BusMessage {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(row.payload);
+  } catch {
+    payload = row.payload;
+  }
+
   return {
     msgId: row.msg_id,
     fromAgent: row.from_agent as BusMessage['fromAgent'],
     toAgent: (row.to_agent as BusMessage['toAgent']) ?? null,
     type: row.type as BusMessage['type'],
     priority: row.priority as BusMessage['priority'],
-    payload: JSON.parse(row.payload),
+    payload,
     requestId: row.request_id ?? undefined,
     status: row.status as BusMessage['status'],
     createdAt: row.created_at,
@@ -59,37 +66,83 @@ function rowToCrossMessage(row: CrossMessageRow): CrossSessionMessage {
 export function messageRoutes(deps: CoreDependencies): Hono {
   const app = new Hono();
 
-  // GET /messages — query agent bus messages with optional filters
+  // GET /messages — query messages (bus + cross-session) with optional filters
   app.get('/', (c) => {
     try {
       const agentId = c.req.query('agentId');
+      const fromSession = c.req.query('fromSession') || c.req.query('from_session');
       const type = c.req.query('type');
       const limit = parseInt(c.req.query('limit') || '100', 10);
       const offset = parseInt(c.req.query('offset') || '0', 10);
       const since = c.req.query('since') ? parseInt(c.req.query('since')!, 10) : undefined;
 
-      let sql = 'SELECT * FROM messages';
-      const conditions: string[] = [];
-      const params: unknown[] = [];
+      // ── Count totals first (separate from paginated data queries) ──
+      let busTotal = 0;
+      let crossTotal = 0;
 
-      if (agentId) { conditions.push('(from_agent = ? OR to_agent = ?)'); params.push(agentId, agentId); }
-      if (type) { conditions.push('type = ?'); params.push(type); }
-      if (since) { conditions.push('created_at > ?'); params.push(since); }
+      // Collect bus messages (skip when filtering by fromSession — bus msgs are agent-to-agent)
+      let busMessages: BusMessage[] = [];
+      if (!fromSession) {
+        const busConditions: string[] = [];
+        const busParams: unknown[] = [];
 
-      if (conditions.length) sql += ' WHERE ' + conditions.join(' AND ');
-      sql += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
-      params.push(limit, offset);
+        if (agentId) { busConditions.push('(from_agent = ? OR to_agent = ?)'); busParams.push(agentId, agentId); }
+        if (type) { busConditions.push('type = ?'); busParams.push(type); }
+        if (since) { busConditions.push('created_at > ?'); busParams.push(since); }
 
-      const rows = deps.db.core.prepare(sql).all(...params) as MessageRow[];
-      const messages = rows.map(rowToBusMessage);
+        const busWhere = busConditions.length ? ' WHERE ' + busConditions.join(' AND ') : '';
 
-      // Get total count for pagination
-      let countSql = 'SELECT COUNT(*) as total FROM messages';
-      if (conditions.length) countSql += ' WHERE ' + conditions.join(' AND ');
-      const countParams = params.slice(0, -2); // exclude limit/offset
-      const countRow = deps.db.core.prepare(countSql).get(...countParams) as { total: number };
+        // Total count query
+        const countRow = deps.db.core.prepare(
+          `SELECT COUNT(*) as cnt FROM messages${busWhere}`
+        ).get(...busParams) as { cnt: number };
+        busTotal = countRow.cnt;
 
-      return c.json(ok({ messages, total: countRow.total }));
+        // Paginated data query
+        const dataParams = [...busParams, limit, offset];
+        const busSql = `SELECT * FROM messages${busWhere} ORDER BY created_at DESC LIMIT ? OFFSET ?`;
+        const busRows = deps.db.core.prepare(busSql).all(...dataParams) as MessageRow[];
+        busMessages = busRows.map(rowToBusMessage);
+      }
+
+      // Also collect cross-session messages
+      const crossConditions: string[] = [];
+      const crossParams: unknown[] = [];
+
+      if (fromSession) { crossConditions.push('from_session_id = ?'); crossParams.push(fromSession); }
+      if (type) { crossConditions.push('type = ?'); crossParams.push(type); }
+      if (since) { crossConditions.push('created_at > ?'); crossParams.push(since); }
+
+      const crossWhere = crossConditions.length ? ' WHERE ' + crossConditions.join(' AND ') : '';
+
+      // Total count query for cross-session messages
+      const crossCountRow = deps.db.core.prepare(
+        `SELECT COUNT(*) as cnt FROM cross_messages${crossWhere}`
+      ).get(...crossParams) as { cnt: number };
+      crossTotal = crossCountRow.cnt;
+
+      // Paginated data query (with offset applied)
+      const crossDataParams = [...crossParams, limit, offset];
+      const crossSql = `SELECT * FROM cross_messages${crossWhere} ORDER BY created_at DESC LIMIT ? OFFSET ?`;
+      const crossRows = deps.db.core.prepare(crossSql).all(...crossDataParams) as CrossMessageRow[];
+      const crossMessages = crossRows.map(r => ({
+        ...rowToCrossMessage(r),
+        fromSession: r.from_session_id,
+      }));
+
+      // Merge all messages into unified list, then apply final limit
+      const allMessages = [
+        ...busMessages,
+        ...crossMessages,
+      ].sort((a, b) => {
+        const aTime = 'createdAt' in a ? (a as any).createdAt : (a as any).created;
+        const bTime = 'createdAt' in b ? (b as any).createdAt : (b as any).created;
+        return (bTime || 0) - (aTime || 0);
+      }).slice(0, limit);
+
+      const total = busTotal + crossTotal;
+
+      return c.json(ok({ messages: allMessages, total }));
     } catch (e) {
       return c.json(err(`Failed to query messages: ${e}`), 500);
     }
@@ -99,29 +152,34 @@ export function messageRoutes(deps: CoreDependencies): Hono {
   app.post('/', async (c) => {
     try {
       const body = await c.req.json() as {
-        content: string;
+        content?: string;
+        text?: string;
         type: string;
-        fromSession: string;
+        fromSession?: string;
         toSession?: string;
       };
 
-      if (!body.content || !body.fromSession) {
-        return c.json(err('content and fromSession are required'), 400);
+      const content = body.content || body.text;
+      if (!content) {
+        return c.json(err('content (or text) is required'), 400);
       }
 
-      // Look up the sender session name
-      const senderRow = deps.db.core
-        .prepare('SELECT session_name FROM sessions WHERE session_id = ?')
-        .get(body.fromSession) as { session_name: string } | undefined;
+      // Look up the sender session name (if provided)
+      const fromSessionId = body.fromSession || 'anonymous';
+      const senderRow = body.fromSession
+        ? deps.db.core
+            .prepare('SELECT session_name FROM sessions WHERE session_id = ?')
+            .get(body.fromSession) as { session_name: string } | undefined
+        : undefined;
 
       const result = deps.db.core.prepare(`
         INSERT INTO cross_messages (from_session_id, from_session_name, to_session_id, content, type, read, created_at)
         VALUES (?, ?, ?, ?, ?, 0, ?)
       `).run(
-        body.fromSession,
+        fromSessionId,
         senderRow?.session_name ?? null,
         body.toSession ?? null,
-        body.content,
+        content,
         body.type || 'info',
         Date.now()
       );
@@ -146,7 +204,11 @@ export function messageRoutes(deps: CoreDependencies): Hono {
         ORDER BY created_at ASC
       `).all(sessionId) as CrossMessageRow[];
 
-      const messages = rows.map(rowToCrossMessage);
+      // Add fromSession alias for test compatibility
+      const messages = rows.map(r => ({
+        ...rowToCrossMessage(r),
+        fromSession: r.from_session_id,
+      }));
 
       // Mark as read
       if (rows.length > 0) {

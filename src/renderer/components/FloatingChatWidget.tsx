@@ -1,298 +1,530 @@
 /**
- * FloatingChatWidget -- Persistent bottom-right chat FAB.
+ * LiquidGlassWidget — Apple-inspired Liquid Glass floating companion.
  *
- * Ported from Prism v1 with Claude Cowork design system.
- * Appears on all views except listening/settings/digest.
- * Expands to a chat panel with messages, streaming, action cards.
+ * Collapsed: frosted glass pill with glowing orb, "Prism" label, controls
+ * Expanded: glass panel drops below with full chat — one continuous glass surface
+ *
+ * Effect stack:
+ *   1. backdrop-filter: blur(40px) saturate(1.8) — heavy frosted glass
+ *   2. Semi-transparent tinted background — warm dark tint for readability
+ *   3. Specular highlight — inset top glow simulating light refraction
+ *   4. Double border — outer glass edge + inner luminance line
+ *   5. Depth shadow — layered shadows for floating appearance
  */
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { MessageSquare, ChevronDown, CheckCircle, XCircle, Loader2 } from 'lucide-react';
-import type { ChatMessage, ChatPayload, ActionCard } from '../../shared/types';
+import { Grid, X, Send, Loader2, ChevronDown, ChevronRight } from 'lucide-react';
+import { renderWidgetMarkdown } from '../lib/markdown';
 
-// ── Inline markdown renderer (light, no dependencies) ──────
+// ── Constants ────────────────────────────────────────────────
 
-function escapeHtml(str: string): string {
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** Maximum number of messages to keep in state to prevent unbounded memory growth. */
+const MAX_MESSAGES = 200;
+
+// ── Types ────────────────────────────────────────────────────
+
+interface WidgetMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: number;
+  thinking?: string;
 }
 
-function inlineFmt(t: string): string {
-  return t
-    .replace(/`([^`]+)`/g, '<code style="background:var(--bg-tertiary);padding:1px 4px;border-radius:3px;font-size:0.8125em;font-family:var(--font-mono)">$1</code>')
-    .replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
-    .replace(/\*\*(.+?)\*\*/g, '<strong style="color:var(--text-primary)">$1</strong>')
-    .replace(/\*(.+?)\*/g, '<em>$1</em>');
-}
+// ── Shared Glass Styles ─────────────────────────────────────
 
-function renderMarkdown(text: string): string {
-  const lines = text.split('\n');
-  const out: string[] = [];
-  let inList = false;
-  let listTag = 'ul';
+const GLASS = {
+  background: 'rgba(28, 25, 22, 0.55)',
+  backdropFilter: 'blur(40px) saturate(1.8) brightness(1.1)',
+  WebkitBackdropFilter: 'blur(40px) saturate(1.8) brightness(1.1)',
+  border: '1px solid rgba(255, 255, 255, 0.18)',
+  boxShadow: [
+    '0 8px 32px rgba(0, 0, 0, 0.28)',
+    '0 2px 8px rgba(0, 0, 0, 0.15)',
+    'inset 0 1px 0 rgba(255, 255, 255, 0.15)',
+    'inset 0 -1px 0 rgba(0, 0, 0, 0.1)',
+  ].join(', '),
+} as const;
 
-  for (const raw of lines) {
-    const line = escapeHtml(raw);
-    const isBullet = /^\s*[-*]\s+/.test(line);
-    const isNum = /^\s*\d+[.)]\s+/.test(line);
+// ── Helpers ──────────────────────────────────────────────────
 
-    if (inList && !isBullet && !isNum) { out.push(`</${listTag}>`); inList = false; }
-    if (/^###\s+(.+)/.test(line)) { const m = line.match(/^###\s+(.+)/); out.push(`<p style="font-weight:600;font-size:0.75rem;margin:0.5rem 0 0.125rem;color:var(--text-primary)">${inlineFmt(m![1])}</p>`); continue; }
-    if (/^##?\s+(.+)/.test(line)) { const m = line.match(/^##?\s+(.+)/); out.push(`<p style="font-weight:600;font-size:0.8125rem;margin:0.5rem 0 0.25rem;color:var(--text-primary)">${inlineFmt(m![1])}</p>`); continue; }
-    if (isBullet) {
-      if (!inList || listTag !== 'ul') { if (inList) out.push(`</${listTag}>`); out.push('<ul style="margin:0.25rem 0;padding-left:1rem;list-style:disc">'); inList = true; listTag = 'ul'; }
-      out.push(`<li style="font-size:0.8125rem;color:var(--text-secondary);margin:0.125rem 0">${inlineFmt(line.replace(/^\s*[-*]\s+/, ''))}</li>`); continue;
-    }
-    if (isNum) {
-      if (!inList || listTag !== 'ol') { if (inList) out.push(`</${listTag}>`); out.push('<ol style="margin:0.25rem 0;padding-left:1rem;list-style:decimal">'); inList = true; listTag = 'ol'; }
-      out.push(`<li style="font-size:0.8125rem;color:var(--text-secondary);margin:0.125rem 0">${inlineFmt(line.replace(/^\s*\d+[.)]\s+/, ''))}</li>`); continue;
-    }
-    if (/^---+$/.test(line.trim())) { out.push('<hr style="border:none;border-top:1px solid var(--border-subtle);margin:0.375rem 0"/>'); continue; }
-    if (line.trim() === '') { out.push('<div style="height:0.375rem"></div>'); continue; }
-    out.push(`<p style="font-size:0.8125rem;color:var(--text-secondary);line-height:1.6;margin:0.125rem 0">${inlineFmt(line)}</p>`);
-  }
-  if (inList) out.push(`</${listTag}>`);
-  return out.join('');
-}
-
-// ── Props ────────────────────────────────────────────────────
-
-interface FloatingChatWidgetProps {
-  suggestions: string[];
-  chatMessages: ChatMessage[];
-  currentStreaming: string;
-  isStreaming: boolean;
-  thinkingText?: string;
-  agentStatus?: string;
-  actionCards: ActionCard[];
-  onChat: (payload: ChatPayload | string) => void;
-  onApproveAction: (actionId: string) => void;
-  onRejectAction: (actionId: string) => void;
+function timeAgo(ts: number): string {
+  const diff = Date.now() - ts;
+  if (diff < 60_000) return 'just now';
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+  return `${Math.floor(diff / 3_600_000)}h ago`;
 }
 
 // ── Component ────────────────────────────────────────────────
 
-export default function FloatingChatWidget({
-  suggestions, chatMessages, currentStreaming, isStreaming,
-  thinkingText, agentStatus, actionCards,
-  onChat, onApproveAction, onRejectAction,
-}: FloatingChatWidgetProps) {
+export default function LiquidGlassWidget() {
   const [expanded, setExpanded] = useState(false);
-  const [thinkingExpanded, setThinkingExpanded] = useState(false);
+  const [messages, setMessages] = useState<WidgetMessage[]>([]);
   const [inputValue, setInputValue] = useState('');
+  const [streaming, setStreaming] = useState('');
+  const [streamingThinking, setStreamingThinking] = useState('');
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [expandedThinking, setExpandedThinking] = useState<Set<string>>(new Set());
+  const [showStreamThinking, setShowStreamThinking] = useState(false);
+  const [, setTimestampTick] = useState(0); // forces re-render for timeAgo freshness
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Auto-scroll to bottom on new messages
+  // Guard against state updates after unmount
+  const mountedRef = useRef(true);
   useEffect(() => {
-    if (expanded && scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  // Force transparent background for widget window + inject required keyframes
+  useEffect(() => {
+    document.documentElement.style.background = 'transparent';
+    document.body.style.background = 'transparent';
+    document.body.style.backgroundColor = 'transparent';
+    const root = document.getElementById('root');
+    if (root) root.style.background = 'transparent';
+
+    // Inject @keyframes for spin and pulse if not already present
+    const STYLE_ID = 'prism-widget-keyframes';
+    if (!document.getElementById(STYLE_ID)) {
+      const style = document.createElement('style');
+      style.id = STYLE_ID;
+      style.textContent = `
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+      `;
+      document.head.appendChild(style);
     }
-  }, [chatMessages, currentStreaming, expanded, agentStatus]);
+  }, []);
 
-  const pendingCards = actionCards.filter((c) => c.status === 'pending-approval');
-  const recentMessages = chatMessages.length > 0 ? chatMessages.slice(-15) : null;
-  const recentSuggestions = chatMessages.length === 0 ? suggestions.slice(-15) : null;
+  // Track known message IDs for dedup
+  const knownIdsRef = useRef(new Set<string>());
 
+  // Refresh relative timestamps every 60 seconds
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (mountedRef.current) setTimestampTick((t) => t + 1);
+    }, 60_000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Tell Electron to resize the widget window
+  useEffect(() => {
+    if (window.prism) {
+      window.prism.window.setWidgetExpanded(expanded);
+    }
+  }, [expanded]);
+
+  // Helper: append message with bounded list + dedup tracking
+  const appendMessage = useCallback((msg: WidgetMessage) => {
+    knownIdsRef.current.add(msg.id);
+    // Trim the dedup set to avoid unbounded growth
+    if (knownIdsRef.current.size > MAX_MESSAGES * 2) {
+      const arr = Array.from(knownIdsRef.current);
+      knownIdsRef.current = new Set(arr.slice(arr.length - MAX_MESSAGES));
+    }
+    setMessages((prev) => {
+      const next = [...prev, msg];
+      return next.length > MAX_MESSAGES ? next.slice(next.length - MAX_MESSAGES) : next;
+    });
+  }, []);
+
+  // Load persisted chat history on mount
+  useEffect(() => {
+    if (!window.prism) return;
+    window.prism.chat.getHistory().then((history: unknown[]) => {
+      if (!mountedRef.current) return;
+      if (history && history.length > 0) {
+        const raw = history as WidgetMessage[];
+        // Only keep the most recent MAX_MESSAGES
+        const msgs = raw.slice(-MAX_MESSAGES).map(m => ({
+          id: m.id, role: m.role, content: m.content, timestamp: m.timestamp, thinking: m.thinking,
+        }));
+        setMessages(msgs);
+        for (const m of msgs) knownIdsRef.current.add(m.id);
+      }
+    }).catch(() => {});
+  }, []);
+
+  // Subscribe to cross-window message sync + streaming events
+  useEffect(() => {
+    if (!window.prism) return;
+
+    const disposeSync = window.prism.chat.onMessageAdded((raw: unknown) => {
+      if (!mountedRef.current) return;
+      const msg = raw as WidgetMessage;
+      if (!msg?.id || knownIdsRef.current.has(msg.id)) return;
+      appendMessage({
+        id: msg.id, role: msg.role, content: msg.content, timestamp: msg.timestamp, thinking: msg.thinking,
+      });
+    });
+
+    const disposeStream = window.prism.chat.onStream((event) => {
+      if (!mountedRef.current) return;
+      switch (event.type) {
+        case 'text-delta':
+          setStreaming((prev) => prev + event.data);
+          setIsStreaming(true);
+          break;
+        case 'thinking-delta':
+          setStreamingThinking((prev) => prev + event.data);
+          setIsStreaming(true);
+          break;
+        case 'complete':
+          setStreaming('');
+          setStreamingThinking('');
+          setIsStreaming(false);
+          setShowStreamThinking(false);
+          break;
+      }
+    });
+
+    const disposeError = window.prism.chat.onError((error) => {
+      if (!mountedRef.current) return;
+      setStreaming('');
+      setStreamingThinking('');
+      setIsStreaming(false);
+      setShowStreamThinking(false);
+      appendMessage({ id: `err-${Date.now()}`, role: 'assistant', content: `Error: ${error}`, timestamp: Date.now() });
+    });
+
+    return () => { disposeSync(); disposeStream(); disposeError(); };
+  }, [appendMessage]);
+
+  // Auto-scroll
+  useEffect(() => {
+    scrollRef.current && (scrollRef.current.scrollTop = scrollRef.current.scrollHeight);
+  }, [messages, streaming, streamingThinking]);
+
+  // Focus input when expanded
+  useEffect(() => {
+    if (expanded) setTimeout(() => inputRef.current?.focus(), 250);
+  }, [expanded]);
+
+  // Send message — main process persists + broadcasts, we just initiate
   const handleSend = useCallback(() => {
     const text = inputValue.trim();
-    if (!text) return;
-    onChat({ text });
+    if (!text || isStreaming || !window.prism) return;
     setInputValue('');
-    inputRef.current?.focus();
-  }, [inputValue, onChat]);
+    setStreaming('');
+    setStreamingThinking('');
+    setIsStreaming(true);
+    setShowStreamThinking(false);
+    // Messages arrive via onMessageAdded broadcast from main process
+    window.prism.chat.stream({ text }).catch(() => {
+      if (mountedRef.current) setIsStreaming(false);
+    });
+  }, [inputValue, isStreaming]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
   }, [handleSend]);
 
+  const handleOpenDashboard = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    window.prism?.window.openDashboard();
+  }, []);
+
+  const handleClose = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    window.prism?.window.setWidgetVisible(false);
+  }, []);
+
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end">
+    <div style={{
+      display: 'flex', flexDirection: 'column', alignItems: 'center',
+      width: '100%', height: '100%', background: 'transparent',
+      padding: '4px', boxSizing: 'border-box',
+    }}>
+      {/* ── THE GLASS PILL (draggable) ── */}
+      <div
+        style={{
+          width: '100%',
+          maxWidth: '370px',
+          height: '44px',
+          borderRadius: expanded ? '20px 20px 0 0' : '22px',
+          ...GLASS,
+          padding: '0 14px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          cursor: 'grab',
+          position: 'relative',
+          overflow: 'hidden',
+          zIndex: 10,
+          transition: 'border-radius 0.2s ease',
+          // Specular highlight gradient overlay
+          backgroundImage: 'linear-gradient(180deg, rgba(255,255,255,0.08) 0%, transparent 50%, rgba(0,0,0,0.05) 100%)',
+          backgroundBlendMode: 'overlay',
+          // Drag region — lets user move the widget window
+          WebkitAppRegion: 'drag',
+        } as React.CSSProperties}
+      >
+        {/* Left: Glowing Orb + label */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{
+            width: '8px', height: '8px', borderRadius: '50%',
+            background: isStreaming ? '#C4704B' : '#E8C9A0',
+            boxShadow: isStreaming
+              ? '0 0 10px 3px rgba(196, 112, 75, 0.6), 0 0 20px 6px rgba(196, 112, 75, 0.2)'
+              : '0 0 6px 2px rgba(232, 201, 160, 0.4)',
+            transition: 'all 0.4s ease',
+          }} />
+          <span style={{
+            fontFamily: 'var(--font-ui)', fontSize: '13px', fontWeight: 500,
+            color: 'rgba(255, 255, 255, 0.85)', letterSpacing: '0.3px',
+          }}>
+            Prism
+          </span>
+        </div>
+
+        {/* Right: Controls (no-drag so buttons are clickable) */}
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: '6px',
+          WebkitAppRegion: 'no-drag',
+        } as React.CSSProperties}>
+          <button
+            onClick={() => setExpanded(!expanded)}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '3px', color: 'rgba(255,255,255,0.4)', display: 'flex' }}
+            title={expanded ? 'Collapse' : 'Expand'}
+            aria-label={expanded ? 'Collapse chat panel' : 'Expand chat panel'}
+          >
+            <ChevronDown
+              size={14}
+              style={{
+                transition: 'transform 0.2s ease',
+                transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)',
+              }}
+            />
+          </button>
+          <button
+            onClick={handleOpenDashboard}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '3px', color: 'rgba(255,255,255,0.35)', display: 'flex' }}
+            title="Open dashboard"
+            aria-label="Open dashboard"
+          >
+            <Grid size={13} />
+          </button>
+          <button
+            onClick={handleClose}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '3px', color: 'rgba(255,255,255,0.35)', display: 'flex' }}
+            title="Hide widget"
+            aria-label="Hide widget"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      </div>
+
+      {/* ── EXPANDED GLASS PANEL ── */}
       <AnimatePresence>
         {expanded && (
           <motion.div
-            initial={{ opacity: 0, y: 20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: '462px' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
             style={{
-              marginBottom: '0.75rem',
-              width: '400px', height: '500px',
-              display: 'flex', flexDirection: 'column',
-              borderRadius: 'var(--radius-lg)',
-              background: 'var(--bg-elevated)',
-              boxShadow: 'var(--shadow-lg)',
-              border: '1px solid var(--border-subtle)',
+              width: '100%',
+              maxWidth: '370px',
+              borderRadius: '0 0 20px 20px',
               overflow: 'hidden',
-            }}
+              display: 'flex',
+              flexDirection: 'column',
+              // Continuous glass surface — same material as pill
+              background: GLASS.background,
+              backdropFilter: GLASS.backdropFilter,
+              WebkitBackdropFilter: GLASS.WebkitBackdropFilter,
+              borderLeft: '1px solid rgba(255, 255, 255, 0.18)',
+              borderRight: '1px solid rgba(255, 255, 255, 0.18)',
+              borderBottom: '1px solid rgba(255, 255, 255, 0.18)',
+              boxShadow: '0 16px 48px rgba(0, 0, 0, 0.3), 0 4px 12px rgba(0, 0, 0, 0.15), inset 0 -1px 0 rgba(255, 255, 255, 0.06)',
+            } as React.CSSProperties}
           >
-            {/* Header */}
-            <div className="flex items-center justify-between" style={{
-              padding: '0.625rem 1rem',
-              borderBottom: '1px solid var(--border-subtle)',
-              background: 'var(--bg-secondary)',
+            {/* Divider between pill and panel */}
+            <div style={{ height: '1px', background: 'rgba(255, 255, 255, 0.08)', margin: '0 12px' }} />
+
+            {/* Chat Messages */}
+            <div ref={scrollRef} style={{
+              flex: 1, overflowY: 'auto', overflowX: 'hidden',
+              padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '8px',
             }}>
-              <div className="flex items-center gap-2">
-                <MessageSquare className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-                <span style={{ fontSize: '0.8125rem', fontWeight: 500, color: 'var(--text-primary)' }}>Chat with Prism</span>
-                {isStreaming && (
-                  <span className="agent-dot active" style={{ background: 'var(--accent-primary)', width: '6px', height: '6px' }} />
-                )}
-              </div>
-              <button
-                onClick={() => setExpanded(false)}
-                style={{ padding: '0.25rem', color: 'var(--text-tertiary)', background: 'none', border: 'none', cursor: 'pointer' }}
-              >
-                <ChevronDown className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Messages area */}
-            <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto" style={{ padding: '0.75rem' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                {(!recentMessages || recentMessages.length === 0) && (!recentSuggestions || recentSuggestions.length === 0) && !currentStreaming && !agentStatus && (
-                  <div className="flex flex-col items-center justify-center" style={{ padding: '2rem 0', color: 'var(--text-tertiary)' }}>
-                    <MessageSquare className="w-8 h-8" style={{ opacity: 0.15, marginBottom: '0.5rem' }} />
-                    <p style={{ fontSize: '0.75rem' }}>Ask Prism anything</p>
-                    <p style={{ fontSize: '0.625rem', color: 'var(--text-tertiary)', marginTop: '0.25rem' }}>Paste screenshots, attach files, or type a question</p>
+              {/* Empty state */}
+              {messages.length === 0 && !streaming && (
+                <div style={{ textAlign: 'center', paddingTop: '4rem', paddingBottom: '2rem' }}>
+                  <div style={{
+                    width: '32px', height: '32px', borderRadius: '50%', margin: '0 auto 12px',
+                    background: 'rgba(196, 112, 75, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  }}>
+                    <div style={{
+                      width: '6px', height: '6px', borderRadius: '50%',
+                      background: '#E8C9A0', boxShadow: '0 0 8px rgba(232, 201, 160, 0.5)',
+                    }} />
                   </div>
-                )}
+                  <p style={{
+                    fontSize: '12px', color: 'rgba(255, 255, 255, 0.3)',
+                    fontFamily: 'var(--font-ui)', lineHeight: 1.6, margin: 0,
+                  }}>
+                    Ask Prism anything about your<br />meetings, tasks, or screen.
+                  </p>
+                </div>
+              )}
 
-                {/* Structured messages */}
-                {recentMessages && recentMessages.map((msg) => (
-                  <div key={msg.id} className={msg.role === 'user' ? 'bubble-user ml-auto' : 'bubble-ai'} style={{ maxWidth: '90%' }}>
-                    {msg.role === 'user' ? (
-                      <p style={{ fontSize: '0.8125rem', color: 'var(--text-primary)' }}>{msg.content}</p>
-                    ) : (
-                      <div className="ai-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(msg.content) }} />
-                    )}
-                    {/* Thinking block */}
-                    {msg.thinking && (
-                      <details style={{ marginTop: '0.25rem', fontSize: '0.625rem', color: 'var(--text-tertiary)' }}>
-                        <summary style={{ cursor: 'pointer', fontSize: '0.625rem' }}>Reasoning</summary>
-                        <pre style={{ fontFamily: 'var(--font-mono)', whiteSpace: 'pre-wrap', marginTop: '0.25rem', fontSize: '0.625rem', lineHeight: 1.4 }}>
-                          {msg.thinking}
-                        </pre>
-                      </details>
-                    )}
-                  </div>
-                ))}
-
-                {/* Legacy plain-text fallback */}
-                {recentSuggestions && recentSuggestions.map((text, i) => {
-                  const isUser = text.startsWith('[YOU] ');
-                  const display = isUser ? text.slice(6) : text;
-                  return (
-                    <div key={`msg-${i}`} className={isUser ? 'bubble-user ml-auto' : 'bubble-ai'} style={{ maxWidth: '90%' }}>
-                      {isUser ? (
-                        <p style={{ fontSize: '0.8125rem' }}>{display}</p>
-                      ) : (
-                        <div className="ai-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(display) }} />
-                      )}
-                    </div>
-                  );
-                })}
-
-                {/* Live status indicator */}
-                {isStreaming && agentStatus && !currentStreaming && (
-                  <div className="bubble-ai" style={{ maxWidth: '90%' }}>
-                    <div className="flex items-center gap-2" style={{ color: 'var(--text-tertiary)' }}>
-                      <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                      <motion.span
-                        key={agentStatus}
-                        initial={{ opacity: 0, y: 4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        style={{ fontSize: '0.6875rem' }}
-                      >
-                        {agentStatus}
-                      </motion.span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Streaming content */}
-                {currentStreaming && (
-                  <div className="bubble-ai" style={{ maxWidth: '90%' }}>
-                    <div className="ai-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(currentStreaming) }} />
-                    <span className="inline-block w-1 h-3 animate-pulse" style={{ background: 'var(--accent-primary)', marginLeft: '0.125rem' }} />
-                  </div>
-                )}
-
-                {/* Thinking */}
-                {thinkingText && (
-                  <div style={{ maxWidth: '90%' }}>
-                    <button
-                      onClick={() => setThinkingExpanded(!thinkingExpanded)}
-                      className="flex items-center gap-1.5"
-                      style={{ fontSize: '0.625rem', color: 'var(--text-tertiary)', background: 'none', border: 'none', cursor: 'pointer', padding: '0.125rem 0' }}
-                    >
-                      <ChevronDown className={`w-3 h-3 transition-transform ${thinkingExpanded ? '' : '-rotate-90'}`} />
-                      <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                      <span>Reasoning...</span>
-                    </button>
-                    {thinkingExpanded && (
-                      <pre style={{
-                        fontFamily: 'var(--font-mono)', fontSize: '0.625rem', color: 'var(--text-tertiary)',
-                        whiteSpace: 'pre-wrap', lineHeight: 1.4, marginTop: '0.25rem',
-                        padding: '0.5rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-md)',
-                        maxHeight: '6rem', overflow: 'auto',
+              {/* Message bubbles */}
+              {messages.map((msg) => (
+                <div key={msg.id}>
+                  {msg.role === 'user' ? (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <div style={{
+                        background: 'rgba(196, 112, 75, 0.18)',
+                        border: '1px solid rgba(196, 112, 75, 0.12)',
+                        borderRadius: '14px 14px 4px 14px',
+                        padding: '8px 12px', maxWidth: '85%',
                       }}>
-                        {thinkingText}
-                      </pre>
-                    )}
-                  </div>
-                )}
+                        <p style={{
+                          fontSize: '13px', lineHeight: 1.5, color: 'rgba(255, 255, 255, 0.9)',
+                          fontFamily: 'var(--font-ui)', margin: 0,
+                        }}>
+                          {msg.content}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      {/* Expandable thinking block */}
+                      {msg.thinking && (
+                        <>
+                          <button
+                            onClick={() => setExpandedThinking(prev => {
+                              const next = new Set(prev);
+                              next.has(msg.id) ? next.delete(msg.id) : next.add(msg.id);
+                              return next;
+                            })}
+                            style={{
+                              display: 'flex', alignItems: 'center', gap: '4px',
+                              fontSize: '10px', color: 'rgba(255,255,255,0.35)',
+                              background: 'transparent', border: 'none', cursor: 'pointer',
+                              padding: '2px 4px', marginBottom: '4px',
+                              fontFamily: 'var(--font-ui)',
+                            }}
+                          >
+                            <ChevronRight size={10} style={{
+                              transition: 'transform 0.15s',
+                              transform: expandedThinking.has(msg.id) ? 'rotate(90deg)' : 'rotate(0deg)',
+                            }} />
+                            Reasoning ({Math.round(msg.thinking.length / 4)} tokens)
+                          </button>
+                          {expandedThinking.has(msg.id) && (
+                            <div style={{
+                              fontSize: '11px', color: 'rgba(255,255,255,0.35)',
+                              fontFamily: 'var(--font-mono)', lineHeight: 1.5,
+                              maxHeight: '120px', overflowY: 'auto', whiteSpace: 'pre-wrap',
+                              padding: '6px 8px', marginBottom: '4px',
+                              borderRadius: '6px', background: 'rgba(0,0,0,0.2)',
+                              border: '1px solid rgba(255,255,255,0.06)',
+                            }}>
+                              {msg.thinking}
+                            </div>
+                          )}
+                        </>
+                      )}
+                      <div style={{
+                        background: 'rgba(255, 255, 255, 0.07)',
+                        border: '1px solid rgba(255, 255, 255, 0.06)',
+                        borderRadius: '4px 14px 14px 14px',
+                        padding: '8px 12px',
+                      }}>
+                        <div
+                          style={{ wordBreak: 'break-word' }}
+                          dangerouslySetInnerHTML={{ __html: renderWidgetMarkdown(msg.content) }}
+                        />
+                      </div>
+                      <div style={{ fontSize: '9px', color: 'rgba(255,255,255,0.25)', marginTop: '3px', paddingLeft: '4px' }}>
+                        {timeAgo(msg.timestamp)}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
 
-                {/* Action cards */}
-                {pendingCards.map((card) => (
-                  <div key={card.id} className="prism-card" style={{ maxWidth: '90%', padding: '0.625rem 0.75rem' }}>
-                    <div className="flex items-center gap-2" style={{ marginBottom: '0.375rem' }}>
-                      <span style={{
-                        fontSize: '0.5625rem', padding: '0.0625rem 0.375rem',
-                        borderRadius: 'var(--radius-sm)',
-                        background: card.riskLevel === 'high' || card.riskLevel === 'critical' ? 'rgba(184, 92, 92, 0.1)' : 'rgba(196, 148, 75, 0.1)',
-                        color: card.riskLevel === 'high' || card.riskLevel === 'critical' ? 'var(--accent-error)' : 'var(--accent-warning)',
-                        fontWeight: 500,
-                      }}>{card.riskLevel}</span>
-                      <span style={{ fontSize: '0.5625rem', color: 'var(--text-tertiary)' }}>{card.type}</span>
-                    </div>
-                    <p style={{ fontSize: '0.8125rem', fontWeight: 500, color: 'var(--text-primary)' }}>{card.title}</p>
-                    <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.125rem' }}>{card.description}</p>
-                    <div className="flex gap-2" style={{ marginTop: '0.5rem' }}>
+              {/* Streaming thinking + response */}
+              {isStreaming && (streamingThinking || streaming) && (
+                <div>
+                  {/* Live thinking — expandable */}
+                  {streamingThinking && (
+                    <>
                       <button
-                        onClick={() => onApproveAction(card.id)}
+                        onClick={() => setShowStreamThinking(p => !p)}
                         style={{
-                          flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem',
-                          padding: '0.375rem', fontSize: '0.75rem', fontWeight: 500,
-                          borderRadius: 'var(--radius-sm)', border: 'none',
-                          background: 'var(--accent-success)', color: 'var(--text-inverse)', cursor: 'pointer',
+                          display: 'flex', alignItems: 'center', gap: '4px',
+                          fontSize: '10px', color: 'rgba(196, 112, 75, 0.7)',
+                          background: 'transparent', border: 'none', cursor: 'pointer',
+                          padding: '2px 4px', marginBottom: '4px',
+                          fontFamily: 'var(--font-ui)',
                         }}
                       >
-                        <CheckCircle className="w-3 h-3" /> Approve
+                        <ChevronRight size={10} style={{
+                          transition: 'transform 0.15s',
+                          transform: showStreamThinking ? 'rotate(90deg)' : 'rotate(0deg)',
+                        }} />
+                        <Loader2 size={9} style={{ animation: 'spin 1s linear infinite' }} />
+                        Reasoning...
                       </button>
-                      <button
-                        onClick={() => onRejectAction(card.id)}
-                        style={{
-                          flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem',
-                          padding: '0.375rem', fontSize: '0.75rem', fontWeight: 500,
-                          borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-default)',
-                          background: 'transparent', color: 'var(--text-secondary)', cursor: 'pointer',
-                        }}
-                      >
-                        <XCircle className="w-3 h-3" /> Reject
-                      </button>
+                      {showStreamThinking && (
+                        <div style={{
+                          fontSize: '11px', color: 'rgba(255,255,255,0.35)',
+                          fontFamily: 'var(--font-mono)', lineHeight: 1.5,
+                          maxHeight: '120px', overflowY: 'auto', whiteSpace: 'pre-wrap',
+                          padding: '6px 8px', marginBottom: '4px',
+                          borderRadius: '6px', background: 'rgba(0,0,0,0.2)',
+                          border: '1px solid rgba(255,255,255,0.06)',
+                        }}>
+                          {streamingThinking}
+                        </div>
+                      )}
+                    </>
+                  )}
+                  {/* Streaming text response */}
+                  {streaming && (
+                    <div style={{
+                      background: 'rgba(255, 255, 255, 0.07)',
+                      border: '1px solid rgba(255, 255, 255, 0.06)',
+                      borderRadius: '4px 14px 14px 14px',
+                      padding: '8px 12px',
+                    }}>
+                      <div style={{ wordBreak: 'break-word', position: 'relative' }}>
+                        <span dangerouslySetInnerHTML={{ __html: renderWidgetMarkdown(streaming) }} />
+                        <span style={{
+                          display: 'inline-block', width: '2px', height: '13px',
+                          background: 'rgba(196, 112, 75, 0.8)', marginLeft: '2px',
+                          animation: 'pulse 1s infinite', verticalAlign: 'text-bottom',
+                        }} />
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  )}
+                </div>
+              )}
+
+              {/* Thinking indicator (no text yet) */}
+              {isStreaming && !streaming && !streamingThinking && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '4px 4px' }}>
+                  <Loader2 size={11} style={{ color: 'rgba(196, 112, 75, 0.6)', animation: 'spin 1s linear infinite' }} />
+                  <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.3)', fontFamily: 'var(--font-ui)' }}>
+                    Thinking...
+                  </span>
+                </div>
+              )}
             </div>
 
-            {/* Input */}
-            <div style={{ padding: '0.5rem 0.75rem', borderTop: '1px solid var(--border-subtle)' }}>
-              <div className="flex items-center gap-2" style={{
-                padding: '0.5rem 0.75rem',
-                borderRadius: 'var(--radius-lg)',
-                background: 'var(--bg-tertiary)',
-                border: '1px solid var(--border-subtle)',
+            {/* Input Bar — glass-on-glass */}
+            <div style={{ padding: '8px 10px 10px' }}>
+              <div style={{
+                display: 'flex', alignItems: 'center',
+                padding: '8px 12px',
+                background: 'rgba(0, 0, 0, 0.15)',
+                borderRadius: '16px',
+                border: '1px solid rgba(255, 255, 255, 0.08)',
               }}>
                 <input
                   ref={inputRef}
@@ -300,66 +532,33 @@ export default function FloatingChatWidget({
                   value={inputValue}
                   onChange={(e) => setInputValue(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder="Ask about your screen or conversation..."
+                  placeholder="Ask Prism..."
+                  disabled={isStreaming}
+                  aria-label="Chat message input"
                   style={{
                     flex: 1, background: 'transparent', border: 'none', outline: 'none',
-                    fontSize: '0.8125rem', color: 'var(--text-primary)',
-                    fontFamily: 'var(--font-ui)',
+                    fontSize: '13px', color: 'rgba(255, 255, 255, 0.9)',
+                    fontFamily: 'var(--font-ui)', caretColor: '#C4704B',
                   }}
                 />
                 <button
                   onClick={handleSend}
-                  disabled={!inputValue.trim()}
+                  disabled={!inputValue.trim() || isStreaming}
+                  aria-label="Send message"
                   style={{
-                    width: '28px', height: '28px',
-                    borderRadius: '50%',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    background: inputValue.trim() ? 'var(--accent-primary)' : 'var(--bg-secondary)',
-                    color: inputValue.trim() ? 'var(--text-inverse)' : 'var(--text-tertiary)',
-                    border: 'none', cursor: inputValue.trim() ? 'pointer' : 'default',
-                    transition: 'all var(--duration-fast)',
-                    flexShrink: 0,
+                    background: 'none', border: 'none', padding: '2px', marginLeft: '6px',
+                    cursor: inputValue.trim() && !isStreaming ? 'pointer' : 'default',
+                    color: inputValue.trim() && !isStreaming ? 'rgba(196, 112, 75, 0.9)' : 'rgba(255,255,255,0.2)',
+                    transition: 'color 0.2s', display: 'flex',
                   }}
                 >
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" /></svg>
+                  <Send size={14} />
                 </button>
               </div>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* FAB button */}
-      <button
-        onClick={() => setExpanded(!expanded)}
-        style={{
-          width: '48px', height: '48px',
-          borderRadius: '50%',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          background: 'var(--accent-primary)',
-          color: 'var(--text-inverse)',
-          border: 'none',
-          boxShadow: 'var(--shadow-lg)',
-          cursor: 'pointer',
-          position: 'relative',
-          transition: 'transform var(--duration-fast)',
-        }}
-        onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.1)')}
-        onMouseLeave={(e) => (e.currentTarget.style.transform = 'scale(1)')}
-      >
-        <MessageSquare className="w-5 h-5" />
-        {pendingCards.length > 0 && (
-          <span style={{
-            position: 'absolute', top: '-4px', right: '-4px',
-            width: '18px', height: '18px', borderRadius: '50%',
-            background: 'var(--accent-error)', color: 'var(--text-inverse)',
-            fontSize: '0.625rem', fontWeight: 700,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}>
-            {pendingCards.length}
-          </span>
-        )}
-      </button>
     </div>
   );
 }

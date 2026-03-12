@@ -126,8 +126,8 @@ export function useListening({
                 if (transcriptBufferRef.current.length > 0) {
                   const chunk = transcriptBufferRef.current.join('\n');
                   transcriptBufferRef.current = [];
-                  // v2: send transcript chunk via chat for analysis
-                  window.prism.chat.send({ text: `[TRANSCRIPT ANALYSIS]\n${chunk}` }).catch(() => {});
+                  // v2: route transcript to dedicated Listener Agent
+                  window.prism.listener.analyze(chunk).catch(() => {});
                 }
               }, SILENCE_GAP_MS);
             }
@@ -196,7 +196,7 @@ export function useListening({
       if (buffered.length > 0) {
         const chunk = buffered.join('\n');
         transcriptBufferRef.current = [];
-        window.prism.chat.send({ text: `[TRANSCRIPT ANALYSIS]\n${chunk}` }).catch(() => {});
+        window.prism.listener.analyze(chunk).catch(() => {});
       }
     }, ANALYSIS_INTERVAL_MS);
 
@@ -215,7 +215,7 @@ export function useListening({
       if (buffered.length > 0) {
         const chunk = buffered.join('\n');
         transcriptBufferRef.current = [];
-        window.prism.chat.send({ text: `[TRANSCRIPT ANALYSIS]\n${chunk}` }).catch(() => {});
+        window.prism.listener.analyze(chunk).catch(() => {});
       }
     }, ANALYSIS_INTERVAL_MS);
   }, []);

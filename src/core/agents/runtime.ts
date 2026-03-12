@@ -163,6 +163,9 @@ export class AgentSupervisor {
     agent.abort();
     agent.setStatus('stopped');
 
+    // Reset circuit breaker so agent gets a fresh start
+    agent.resetCircuitBreaker();
+
     this.bus.broadcast('system', 'session-event', {
       type: 'agent:restarting',
       agentId,
@@ -244,11 +247,13 @@ export class AgentSupervisor {
       let newStatus: AgentStatus = health.status;
 
       // Determine if agent is degraded/unhealthy
-      const isStale = now - health.lastActivity > STALE_THRESHOLD_MS;
+      // Agents with zero queries are idle (waiting for work) — never mark them stale/unhealthy
+      const hasHadActivity = health.queriesTotal > 0;
+      const isStale = hasHadActivity && (now - health.lastActivity > STALE_THRESHOLD_MS);
       const hasErrors = health.errorCount > ERROR_THRESHOLD;
       const circuitOpen = health.circuitState === 'open';
 
-      if (circuitOpen) {
+      if (circuitOpen && hasHadActivity) {
         newStatus = 'unhealthy';
       } else if (isStale || hasErrors) {
         newStatus = 'degraded';

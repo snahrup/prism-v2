@@ -63,7 +63,7 @@ Do NOT pad with generic statements. If a section is empty, omit it entirely.`;
 export class SummaryAgent extends BaseAgent {
   readonly agentId: AgentId = 'summary';
   readonly agentLabel = 'Summary Agent';
-  readonly model = 'claude-haiku-4-5-20251001';
+  readonly model = 'claude-sonnet-4-6';
   readonly maxTurns = 1;
   readonly persistSession = false;
 

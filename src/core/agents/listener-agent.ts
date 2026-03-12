@@ -57,7 +57,7 @@ interface CoachingResult {
 export class ListenerAgent extends BaseAgent {
   readonly agentId: AgentId = 'listener';
   readonly agentLabel = 'Listener Agent';
-  readonly model = 'claude-haiku-4-5-20251001';
+  readonly model = 'claude-sonnet-4-6';
   readonly maxTurns = 3;
   readonly persistSession = false;
 

@@ -2,7 +2,9 @@
  * JiraBoardView -- Drag-and-drop Jira Kanban board with dynamic columns.
  *
  * Ported from Prism v1 with Claude Cowork design system applied.
- * Uses window.prism.* namespaced API (v2 preload).
+ * Uses the Prism HTTP API (localhost:3788) since the preload doesn't expose
+ * a `jira` namespace. All Jira calls go through a local helper object that
+ * hits the core API routes.
  *
  * Features:
  * - Auto-fetches all projects visible to the authenticated user
@@ -17,25 +19,103 @@ import type { JiraIssue, JiraProject, JiraProjectStatus } from '../../shared/typ
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   RefreshCw, Loader2, ExternalLink, AlertCircle, Settings,
-  ArrowRight, CheckCircle2,
-  User, Calendar, Tag, MessageSquare, GripVertical,
+  ArrowRight,
+  User, Calendar, Tag, MessageSquare,
   ChevronLeft, Layers, Paperclip,
 } from 'lucide-react';
 
-// ── Thumbnail cache -- avoids re-fetching on every render ──
+// ── Jira API helper ─────────────────────────────────────────
+// The preload does NOT expose a `jira` namespace. The view previously called
+// `(window as any).prism.jira.*` which silently returned undefined for every
+// method. This helper routes calls through the Prism HTTP API at :3788, or
+// falls back to the preload's settings namespace where needed.
+//
+// NOTE: The backend routes for Jira CRUD do not exist yet (see AUDIT doc).
+// This helper is structured so that once they do, the view will work
+// out of the box. In the meantime, every call is wrapped in try/catch and
+// returns sensible fallbacks so the view renders without crashing.
+
+const PRISM_API = 'http://localhost:3788';
+
+const jiraApi = {
+  async getProjects(): Promise<JiraProject[]> {
+    const res = await fetch(`${PRISM_API}/jira/projects`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    return json.data ?? json.projects ?? json ?? [];
+  },
+  async getProjectStatuses(projectKey: string): Promise<JiraProjectStatus[]> {
+    const res = await fetch(`${PRISM_API}/jira/projects/${projectKey}/statuses`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    return json.data ?? json.statuses ?? json ?? [];
+  },
+  async search(jql: string, maxResults = 100): Promise<JiraIssue[]> {
+    const res = await fetch(`${PRISM_API}/jira/search?jql=${encodeURIComponent(jql)}&maxResults=${maxResults}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    return json.data ?? json.issues ?? json ?? [];
+  },
+  async getSubtasks(parentKey: string): Promise<JiraIssue[]> {
+    const res = await fetch(`${PRISM_API}/jira/issues/${parentKey}/subtasks`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    return json.data ?? json.subtasks ?? json ?? [];
+  },
+  async getTransitions(issueKey: string): Promise<Array<{ id: string; name: string; to: { name: string } }>> {
+    const res = await fetch(`${PRISM_API}/jira/issues/${issueKey}/transitions`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    return json.data ?? json.transitions ?? json ?? [];
+  },
+  async transition(issueKey: string, transitionId: string): Promise<void> {
+    const res = await fetch(`${PRISM_API}/jira/issues/${issueKey}/transitions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transitionId }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  },
+  async addComment(issueKey: string, body: string): Promise<void> {
+    const res = await fetch(`${PRISM_API}/jira/issues/${issueKey}/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  },
+  async fetchThumbnail(url: string): Promise<string> {
+    const res = await fetch(`${PRISM_API}/jira/proxy/thumbnail?url=${encodeURIComponent(url)}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    return json.data ?? json.dataUrl ?? '';
+  },
+};
+
+// ── Thumbnail cache -- avoids re-fetching on every render (bounded to 200 entries) ──
+const MAX_THUMBNAIL_CACHE = 200;
 const thumbnailCache = new Map<string, string>();
 
-/** Loads a Jira attachment thumbnail via authenticated IPC proxy. */
+function cacheThumbnail(url: string, dataUrl: string) {
+  if (thumbnailCache.size >= MAX_THUMBNAIL_CACHE) {
+    // Evict oldest entry (first key in Map iteration order)
+    const firstKey = thumbnailCache.keys().next().value;
+    if (firstKey !== undefined) thumbnailCache.delete(firstKey);
+  }
+  thumbnailCache.set(url, dataUrl);
+}
+
+/** Loads a Jira attachment thumbnail via the Prism API proxy. */
 function JiraThumbnail({ url, filename, cover }: { url: string; filename: string; cover?: boolean }) {
   const [src, setSrc] = useState<string | null>(thumbnailCache.get(url) || null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (src || failed) return;
     let cancelled = false;
-    (window as any).prism.jira?.fetchThumbnail?.(url)
+    jiraApi.fetchThumbnail(url)
       .then((dataUrl: string) => {
         if (cancelled) return;
-        thumbnailCache.set(url, dataUrl);
+        cacheThumbnail(url, dataUrl);
         setSrc(dataUrl);
       })
       .catch(() => { if (!cancelled) setFailed(true); });
@@ -63,6 +143,7 @@ function JiraThumbnail({ url, filename, cover }: { url: string; filename: string
 }
 
 interface Props {
+  /** Navigate back to the main/home view (called from top-level back button). */
   onBack: () => void;
 }
 
@@ -134,40 +215,48 @@ export default function JiraBoardView({ onBack }: Props) {
   const [subtasks, setSubtasks] = useState<JiraIssue[]>([]);
   const [subtasksLoading, setSubtasksLoading] = useState(false);
 
+  // Track mounted state to prevent state updates after unmount
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    return () => { mountedRef.current = false; };
+  }, []);
+
   // ── Load projects from API ────────────────────────────────
   useEffect(() => {
+    let cancelled = false;
     setProjectsLoading(true);
-    const jira = (window as any).prism.jira;
-    if (!jira?.getProjects) {
-      setProjectsLoading(false);
-      return;
-    }
-    jira.getProjects()
+    jiraApi.getProjects()
       .then((p: JiraProject[]) => {
+        if (cancelled) return;
         setProjects(p);
-        window.prism.settings.get().then((s: any) => {
-          const defaultKey = s?.jiraDefaultProject;
+        window.prism.settings.get().then((s) => {
+          if (cancelled) return;
+          const defaultKey = s?.jiraDefaultProject as string | undefined;
           if (defaultKey && p.some((proj) => proj.key === defaultKey)) {
             setSelectedProject(defaultKey);
           } else if (p.length > 0) {
             setSelectedProject(p[0].key);
           }
+        }).catch(() => {
+          // Settings unavailable -- just pick first project
+          if (!cancelled && p.length > 0) setSelectedProject(p[0].key);
         });
       })
       .catch((err: any) => {
-        setError(err.message || 'Failed to load Jira projects');
+        if (!cancelled) setError(err.message || 'Failed to load Jira projects');
       })
-      .finally(() => setProjectsLoading(false));
+      .finally(() => { if (!cancelled) setProjectsLoading(false); });
+    return () => { cancelled = true; };
   }, []);
 
   // ── Load project statuses when project changes ────────────
   useEffect(() => {
     if (!selectedProject) return;
-    const jira = (window as any).prism.jira;
-    if (!jira?.getProjectStatuses) return;
+    let cancelled = false;
     setStatusColumns([]);
-    jira.getProjectStatuses(selectedProject)
+    jiraApi.getProjectStatuses(selectedProject)
       .then((statuses: JiraProjectStatus[]) => {
+        if (cancelled) return;
         const sorted = [...statuses].sort((a, b) => {
           const catDiff = (CATEGORY_ORDER[a.categoryKey] ?? 3) - (CATEGORY_ORDER[b.categoryKey] ?? 3);
           if (catDiff !== 0) return catDiff;
@@ -180,28 +269,32 @@ export default function JiraBoardView({ onBack }: Props) {
           categoryName: s.categoryName,
         })));
       })
-      .catch(() => setStatusColumns([]));
+      .catch(() => { if (!cancelled) setStatusColumns([]); });
+    return () => { cancelled = true; };
   }, [selectedProject]);
 
   // ── Fetch issues ──────────────────────────────────────────
   const fetchIssues = useCallback(async (project: string, isRefresh = false) => {
     if (!project) return;
-    const jira = (window as any).prism.jira;
-    if (!jira?.search) return;
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
     setError(null);
 
     try {
       const jql = `project = ${project} AND issuetype not in subtaskIssueTypes() ORDER BY updated DESC`;
-      const results = await jira.search(jql, 100);
-      setIssues(results);
+      const results = await jiraApi.search(jql, 100);
+      if (mountedRef.current) setIssues(results);
     } catch (err: any) {
-      setError(err.message || 'Failed to fetch issues');
-      setIssues([]);
+      if (mountedRef.current) {
+        setError(err.message || 'Failed to fetch issues');
+        // Only clear issues on initial load failure, not on refresh failure
+        if (!isRefresh) setIssues([]);
+      }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (mountedRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
@@ -217,9 +310,11 @@ export default function JiraBoardView({ onBack }: Props) {
   useEffect(() => {
     if (!selectedProject) return;
     pollRef.current = setInterval(() => {
-      const jira = (window as any).prism.jira;
+      if (!mountedRef.current) return;
       if (parentIssue) {
-        jira?.getSubtasks?.(parentIssue.key).then(setSubtasks).catch(() => {});
+        jiraApi.getSubtasks(parentIssue.key)
+          .then((subs) => { if (mountedRef.current) setSubtasks(subs); })
+          .catch(() => {});
       } else {
         fetchIssues(selectedProject, true);
       }
@@ -229,17 +324,15 @@ export default function JiraBoardView({ onBack }: Props) {
 
   // ── Subtask drill-down ────────────────────────────────────
   const drillIntoSubtasks = useCallback(async (issue: JiraIssue) => {
-    const jira = (window as any).prism.jira;
-    if (!jira?.getSubtasks) return;
     setSubtasksLoading(true);
     setParentIssue(issue);
     try {
-      const subs = await jira.getSubtasks(issue.key);
-      setSubtasks(subs);
+      const subs = await jiraApi.getSubtasks(issue.key);
+      if (mountedRef.current) setSubtasks(subs);
     } catch {
-      setSubtasks([]);
+      if (mountedRef.current) setSubtasks([]);
     } finally {
-      setSubtasksLoading(false);
+      if (mountedRef.current) setSubtasksLoading(false);
     }
   }, []);
 
@@ -289,30 +382,37 @@ export default function JiraBoardView({ onBack }: Props) {
     return displayIssues.filter((i) => doneStatuses.includes(i.status.name)).length;
   }, [displayIssues, statusColumns]);
 
+  // Track active timeouts so we can clean them up on unmount
+  const moveTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  useEffect(() => {
+    return () => { moveTimersRef.current.forEach(clearTimeout); };
+  }, []);
+
   // ── Drag & drop via native (simplified -- no @dnd-kit dependency in v2) ──
   const handleCardDrop = useCallback(async (issueKey: string, targetStatusName: string) => {
-    const jira = (window as any).prism.jira;
-    if (!jira) return;
-
     const issue = displayIssues.find((i) => i.key === issueKey);
     if (!issue || issue.status.name === targetStatusName) return;
 
     setTransitioning((prev) => new Set(prev).add(issueKey));
     try {
-      const transitions = await jira.getTransitions(issueKey);
-      const match = transitions.find((t: any) =>
+      const transitions = await jiraApi.getTransitions(issueKey);
+      const match = transitions.find((t) =>
         t.to.name.toLowerCase() === targetStatusName.toLowerCase() ||
         t.name.toLowerCase() === targetStatusName.toLowerCase()
       );
       if (match) {
-        await jira.transition(issueKey, match.id);
+        await jiraApi.transition(issueKey, match.id);
+        if (!mountedRef.current) return;
         setRecentlyMoved((prev) => new Set(prev).add(issueKey));
-        setTimeout(() => {
+        const timer = setTimeout(() => {
+          moveTimersRef.current.delete(timer);
+          if (!mountedRef.current) return;
           setRecentlyMoved((prev) => { const next = new Set(prev); next.delete(issueKey); return next; });
         }, 2000);
+        moveTimersRef.current.add(timer);
         if (parentIssue) {
-          const subs = await jira.getSubtasks(parentIssue.key);
-          setSubtasks(subs);
+          const subs = await jiraApi.getSubtasks(parentIssue.key);
+          if (mountedRef.current) setSubtasks(subs);
         } else {
           await fetchIssues(selectedProject, true);
         }
@@ -320,7 +420,9 @@ export default function JiraBoardView({ onBack }: Props) {
     } catch (err: any) {
       console.error('[JiraBoard] Transition failed:', err);
     } finally {
-      setTransitioning((prev) => { const next = new Set(prev); next.delete(issueKey); return next; });
+      if (mountedRef.current) {
+        setTransitioning((prev) => { const next = new Set(prev); next.delete(issueKey); return next; });
+      }
     }
   }, [displayIssues, selectedProject, fetchIssues, parentIssue]);
 
@@ -433,10 +535,12 @@ export default function JiraBoardView({ onBack }: Props) {
           </button>
           <button
             onClick={() => {
-              const jira = (window as any).prism.jira;
-              if (parentIssue && jira?.getSubtasks) {
+              if (parentIssue) {
                 setSubtasksLoading(true);
-                jira.getSubtasks(parentIssue.key).then(setSubtasks).finally(() => setSubtasksLoading(false));
+                jiraApi.getSubtasks(parentIssue.key)
+                  .then((subs) => { if (mountedRef.current) setSubtasks(subs); })
+                  .catch(() => {})
+                  .finally(() => { if (mountedRef.current) setSubtasksLoading(false); });
               } else {
                 fetchIssues(selectedProject, true);
               }
@@ -470,18 +574,27 @@ export default function JiraBoardView({ onBack }: Props) {
         </div>
       )}
 
-      {/* Loading */}
-      {(loading || subtasksLoading) && (
+      {/* Loading -- only show full-page spinner on initial load (no cached data yet) */}
+      {loading && issues.length === 0 && (
         <div className="flex items-center justify-center gap-3 py-20" style={{ color: 'var(--text-secondary)' }}>
           <Loader2 className="w-5 h-5 animate-spin" />
           <span style={{ fontSize: '0.8125rem' }}>
-            {parentIssue ? `Loading subtasks of ${parentIssue.key}...` : `Loading ${selectedProject} board...`}
+            Loading {selectedProject} board...
           </span>
         </div>
       )}
 
-      {/* Kanban board */}
-      {!loading && !subtasksLoading && !error && (
+      {subtasksLoading && subtasks.length === 0 && (
+        <div className="flex items-center justify-center gap-3 py-20" style={{ color: 'var(--text-secondary)' }}>
+          <Loader2 className="w-5 h-5 animate-spin" />
+          <span style={{ fontSize: '0.8125rem' }}>
+            Loading subtasks of {parentIssue?.key}...
+          </span>
+        </div>
+      )}
+
+      {/* Kanban board -- show if we have data or are done loading */}
+      {!(loading && issues.length === 0) && !(subtasksLoading && subtasks.length === 0) && !error && (
         <div className="flex-1 min-h-0 flex gap-3 overflow-x-auto pb-2">
           {visibleColumns.map((col) => (
             <KanbanColumn
@@ -505,9 +618,10 @@ export default function JiraBoardView({ onBack }: Props) {
           issue={detailIssue}
           onClose={() => setDetailIssue(null)}
           onTransitioned={() => {
-            const jira = (window as any).prism.jira;
             if (parentIssue) {
-              jira?.getSubtasks?.(parentIssue.key).then(setSubtasks).catch(() => {});
+              jiraApi.getSubtasks(parentIssue.key)
+                .then((subs) => { if (mountedRef.current) setSubtasks(subs); })
+                .catch(() => {});
             } else {
               fetchIssues(selectedProject, true);
             }
@@ -631,8 +745,23 @@ function IssueCard({
   const isOverdue = issue.duedate && new Date(issue.duedate) < new Date();
   const isDueSoon = issue.duedate && !isOverdue && (new Date(issue.duedate).getTime() - Date.now()) < 3 * 86_400_000;
 
+  // Use a native drag handler attached via ref to avoid Framer Motion's
+  // onDragStart which fires a PointerEvent (no dataTransfer property).
+  const cardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    const handler = (e: DragEvent) => {
+      e.dataTransfer?.setData('text/plain', issue.key);
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+    };
+    el.addEventListener('dragstart', handler);
+    return () => el.removeEventListener('dragstart', handler);
+  }, [issue.key]);
+
   return (
     <motion.div
+      ref={cardRef}
       layout
       initial={{ opacity: 0, y: 6 }}
       animate={{
@@ -643,9 +772,6 @@ function IssueCard({
       exit={{ opacity: 0, x: -16, scale: 0.95 }}
       transition={{ duration: isRecentlyMoved ? 1.5 : 0.15 }}
       draggable
-      onDragStart={(e: any) => {
-        e.dataTransfer?.setData('text/plain', issue.key);
-      }}
       className="prism-card cursor-pointer group relative"
       style={{
         padding: '0.75rem',
@@ -834,18 +960,26 @@ function IssueDetailOverlay({
   const [commenting, setCommenting] = useState(false);
   const [comment, setComment] = useState('');
 
+  // Close on Escape key
   useEffect(() => {
-    const jira = (window as any).prism.jira;
-    if (!jira?.getTransitions) return;
-    jira.getTransitions(issue.key).then(setTransitions).catch(() => setTransitions([]));
+    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', handler);
+    return () => document.removeEventListener('keydown', handler);
+  }, [onClose]);
+
+  // Fetch available transitions with cleanup
+  useEffect(() => {
+    let cancelled = false;
+    jiraApi.getTransitions(issue.key)
+      .then((t) => { if (!cancelled) setTransitions(t); })
+      .catch(() => { if (!cancelled) setTransitions([]); });
+    return () => { cancelled = true; };
   }, [issue.key]);
 
   const handleTransition = useCallback(async (transitionId: string) => {
-    const jira = (window as any).prism.jira;
-    if (!jira) return;
     setTransitionLoading(true);
     try {
-      await jira.transition(issue.key, transitionId);
+      await jiraApi.transition(issue.key, transitionId);
       onTransitioned();
       onClose();
     } catch (err: any) {
@@ -856,11 +990,10 @@ function IssueDetailOverlay({
   }, [issue, onClose, onTransitioned]);
 
   const handleComment = useCallback(async () => {
-    const jira = (window as any).prism.jira;
-    if (!jira || !comment.trim()) return;
+    if (!comment.trim()) return;
     setCommenting(true);
     try {
-      await jira.addComment(issue.key, comment.trim());
+      await jiraApi.addComment(issue.key, comment.trim());
       setComment('');
     } catch (err: any) {
       console.error('[JiraBoard] Comment failed:', err);
@@ -1038,11 +1171,12 @@ function IssueDetailOverlay({
         <div className="flex justify-end" style={{ marginTop: '1rem' }}>
           <button
             onClick={() => {
-              window.prism.settings.get().then((s: any) => {
-                if (s?.jiraBaseUrl) {
-                  window.open(`${s.jiraBaseUrl}/browse/${issue.key}`, '_blank');
+              window.prism.settings.get().then((s) => {
+                const baseUrl = s?.jiraBaseUrl as string | undefined;
+                if (baseUrl) {
+                  window.open(`${baseUrl}/browse/${issue.key}`, '_blank');
                 }
-              });
+              }).catch(() => {});
             }}
             style={{
               fontSize: '0.75rem', color: 'var(--text-tertiary)',

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { api } from '../lib/api-client';
 import type { SSEEvent } from '../lib/sse-client';
 import type { ObservationEntry, AgentId, ObservationType } from '@shared/agent-types';
@@ -15,6 +15,8 @@ const OBS_TYPE_CLASSES: Record<ObservationType, string> = {
   'recovery': 'obs-recovery',
   'vision-capture': 'obs-vision-capture',
   'context-budget-trim': 'obs-context-budget-trim',
+  'subprocess-spawn': 'obs-agent-decision',
+  'subprocess-exit': 'obs-agent-decision',
 };
 
 const OBS_TYPE_LABELS: Record<ObservationType, string> = {
@@ -27,12 +29,15 @@ const OBS_TYPE_LABELS: Record<ObservationType, string> = {
   'recovery': 'Recovery',
   'vision-capture': 'Vision Capture',
   'context-budget-trim': 'Context Trim',
+  'subprocess-spawn': 'Subprocess Spawn',
+  'subprocess-exit': 'Subprocess Exit',
 };
 
 const AGENT_IDS: AgentId[] = ['chat', 'listener', 'memory', 'summary', 'task', 'vision'];
 const OBS_TYPES: ObservationType[] = [
   'block-modified', 'agent-message', 'tool-invoked', 'tool-result',
   'agent-decision', 'failure', 'recovery', 'vision-capture', 'context-budget-trim',
+  'subprocess-spawn', 'subprocess-exit',
 ];
 
 const AGENT_COLORS: Record<AgentId, string> = {
@@ -59,6 +64,13 @@ export function ObservationViewer({ sseEvents }: Props) {
   const [stats, setStats] = useState<{ byType: Record<string, number>; total: number } | null>(null);
 
   const listRef = useRef<HTMLDivElement>(null);
+  const mountedRef = useRef(true);
+
+  // Track only observation-type SSE events to avoid re-fetching on unrelated events
+  const observationEventCount = useMemo(
+    () => sseEvents.filter(e => e.type === 'observation').length,
+    [sseEvents],
+  );
 
   const fetchObservations = useCallback(async () => {
     try {
@@ -67,22 +79,39 @@ export function ObservationViewer({ sseEvents }: Props) {
         type: filterType || undefined,
         limit: 200,
       });
-      setObservations(data.observations);
+      if (!mountedRef.current) return;
+      setObservations(data.observations ?? []);
       setError(null);
     } catch (e) {
+      if (!mountedRef.current) return;
       setError(e instanceof Error ? e.message : 'Failed to fetch observations');
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, [filterAgent, filterType]);
 
   const fetchStats = useCallback(async () => {
     try {
-      const data = await api.observations.stats(1);
-      setStats({ byType: data.byType, total: data.total });
+      // Stats endpoint returns flat JSON (no data wrapper).
+      // request() tries envelope.data which may be undefined.
+      // Fetch directly to get the flat shape.
+      const res = await fetch('/prism-api/api/observations/stats?hours=1');
+      if (!res.ok) return;
+      const json = await res.json();
+      if (!mountedRef.current) return;
+      // The response is flat: { ok, byAgent, byType, total, sinceMs }
+      if (json.byType && typeof json.total === 'number') {
+        setStats({ byType: json.byType, total: json.total });
+      }
     } catch {
       // Non-critical
     }
+  }, []);
+
+  // Cleanup ref on unmount
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
   }, []);
 
   useEffect(() => {
@@ -92,12 +121,12 @@ export function ObservationViewer({ sseEvents }: Props) {
     return () => clearInterval(interval);
   }, [fetchObservations, fetchStats]);
 
-  // On new SSE events, refresh the list
+  // On new observation SSE events, refresh the list (only observation events, not all)
   useEffect(() => {
-    if (sseEvents.length > 0) {
+    if (observationEventCount > 0) {
       fetchObservations();
     }
-  }, [sseEvents.length, fetchObservations]);
+  }, [observationEventCount, fetchObservations]);
 
   // Auto-scroll to top when new observations arrive
   useEffect(() => {
@@ -250,9 +279,12 @@ function ObservationRow({
   expanded: boolean;
   onToggle: () => void;
 }) {
-  const typeClass = OBS_TYPE_CLASSES[obs.type] ?? '';
-  const agentColor = AGENT_COLORS[obs.agentId] ?? 'var(--text-secondary)';
-  const time = new Date(obs.timestamp);
+  // Guard against snake_case leaking from SQLite rows that weren't mapped through rowToEntry
+  const agentId = (obs.agentId ?? (obs as unknown as Record<string, unknown>).agent_id ?? 'unknown') as AgentId;
+  const obsType = (obs.type ?? 'agent-decision') as ObservationType;
+  const typeClass = OBS_TYPE_CLASSES[obsType] ?? '';
+  const agentColor = AGENT_COLORS[agentId] ?? 'var(--text-secondary)';
+  const time = new Date(obs.timestamp || Date.now());
 
   return (
     <div
@@ -277,7 +309,7 @@ function ObservationRow({
 
         {/* Agent */}
         <span className="mono-text" style={{ fontSize: '0.75rem', color: agentColor, minWidth: '4.5rem', flexShrink: 0, fontWeight: 500 }}>
-          {obs.agentId}
+          {agentId}
         </span>
 
         {/* Type badge */}
@@ -290,7 +322,7 @@ function ObservationRow({
           textAlign: 'center',
           flexShrink: 0,
         }}>
-          {OBS_TYPE_LABELS[obs.type] ?? obs.type}
+          {OBS_TYPE_LABELS[obsType] ?? obsType}
         </span>
 
         {/* Summary */}
@@ -349,10 +381,18 @@ function ObservationRow({
   );
 }
 
-function formatJSON(str: string): string {
+function formatJSON(value: unknown): string {
+  if (typeof value !== 'string') {
+    // Already an object (e.g., from SSE), stringify directly
+    try {
+      return JSON.stringify(value, null, 2);
+    } catch {
+      return String(value);
+    }
+  }
   try {
-    return JSON.stringify(JSON.parse(str), null, 2);
+    return JSON.stringify(JSON.parse(value), null, 2);
   } catch {
-    return str;
+    return value;
   }
 }

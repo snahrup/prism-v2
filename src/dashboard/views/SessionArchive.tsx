@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../lib/api-client';
 import type { SessionRegistration } from '@shared/message-types';
 
@@ -8,30 +8,51 @@ const STATUS_COLORS: Record<string, string> = {
   ended: 'var(--text-tertiary)',
 };
 
+/** Extract the sessions array from the unwrapped API response. */
+function normaliseSessions(data: unknown): SessionRegistration[] {
+  if (data && typeof data === 'object' && 'sessions' in data) {
+    const inner = (data as Record<string, unknown>).sessions;
+    if (Array.isArray(inner)) return inner;
+  }
+  if (Array.isArray(data)) return data;
+  return [];
+}
+
 export function SessionArchive() {
   const [sessions, setSessions] = useState<SessionRegistration[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const mountedRef = useRef(true);
 
   const fetchSessions = useCallback(async () => {
     try {
       const data = await api.sessions.list(filterStatus || undefined);
-      setSessions(data.sessions);
+      if (!mountedRef.current) return;
+      setSessions(normaliseSessions(data));
       setError(null);
     } catch (e) {
+      if (!mountedRef.current) return;
       setError(e instanceof Error ? e.message : 'Failed to fetch sessions');
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, [filterStatus]);
 
   useEffect(() => {
+    // Reset loading state when the filter changes so the UI shows a spinner
+    setLoading(true);
     fetchSessions();
     const interval = setInterval(fetchSessions, 30_000);
     return () => clearInterval(interval);
   }, [fetchSessions]);
+
+  // Cleanup: prevent state updates after unmount
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const handleEndSession = async (id: string) => {
     try {
@@ -150,8 +171,10 @@ function SessionRow({
     session.status === 'active' ? 'healthy active' :
     session.status === 'idle' ? 'degraded' : 'stopped';
 
-  const lastHeartbeatAgo = Math.floor((Date.now() - session.lastHeartbeat) / 1000);
-  const registeredDate = new Date(session.registeredAt);
+  const lastHeartbeatAgo = session.lastHeartbeat
+    ? Math.floor((Date.now() - session.lastHeartbeat) / 1000)
+    : NaN;
+  const registeredDate = session.registeredAt ? new Date(session.registeredAt) : null;
 
   return (
     <div
@@ -183,7 +206,11 @@ function SessionRow({
               PID {session.pid}
             </div>
             <div className="mono-text" style={{ fontSize: '0.6875rem', color: 'var(--text-tertiary)' }}>
-              {lastHeartbeatAgo < 60 ? `${lastHeartbeatAgo}s ago` : `${Math.floor(lastHeartbeatAgo / 60)}m ago`}
+              {Number.isNaN(lastHeartbeatAgo)
+                ? 'no heartbeat'
+                : lastHeartbeatAgo < 60
+                  ? `${lastHeartbeatAgo}s ago`
+                  : `${Math.floor(lastHeartbeatAgo / 60)}m ago`}
             </div>
           </div>
         </div>
@@ -199,8 +226,8 @@ function SessionRow({
             flexWrap: 'wrap',
           }}>
             <MetaItem label="Session ID" value={session.sessionId} />
-            <MetaItem label="Registered" value={registeredDate.toLocaleString()} />
-            <MetaItem label="Last Heartbeat" value={new Date(session.lastHeartbeat).toLocaleString()} />
+            <MetaItem label="Registered" value={registeredDate ? registeredDate.toLocaleString() : '—'} />
+            <MetaItem label="Last Heartbeat" value={session.lastHeartbeat ? new Date(session.lastHeartbeat).toLocaleString() : '—'} />
 
             {session.status !== 'ended' && (
               <button

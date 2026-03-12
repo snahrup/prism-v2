@@ -1,0 +1,30 @@
+# Prism TODO
+
+- [x] Basic homepage layout
+- [x] Navigation menu with sidebar
+- [x] Dashboard with intelligence fusion
+- [x] Timeline with evidence viewer
+- [x] Insights feed
+- [x] Runbooks with execution reports
+- [x] Approval queue
+- [x] Meeting center with live assist
+- [x] Comms center
+- [x] Jira Hub
+- [x] Notion Hub
+- [x] Weekly reports
+- [x] Memory controls
+- [x] Settings page
+- [x] API Docs page
+- [x] Command palette (Cmd+K)
+- [x] Live avatar with state animations
+- [x] Framer-motion animations throughout
+- [x] Claude-inspired design system
+- [x] Rich mock data for all pages
+- [x] Upgrade to full-stack (web-db-user)
+- [x] Resolve merge conflicts (Home.tsx, NotFound.tsx)
+- [x] Add files table to database schema
+- [x] Push database schema
+- [x] Create file storage tRPC procedures (upload, list, delete)
+- [x] Build file storage UI page
+- [x] Write vitest tests for file storage
+- [x] Final checkpoint

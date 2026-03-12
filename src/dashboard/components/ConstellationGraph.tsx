@@ -1,5 +1,5 @@
-import React, { useRef, useEffect, useCallback, useState, useMemo } from 'react';
-import type { AgentId, AgentStatus, ObservationEntry, ObservationType } from '@shared/agent-types';
+import React, { useRef, useEffect, useCallback } from 'react';
+import type { AgentId, AgentStatus } from '@shared/agent-types';
 import type { SessionRegistration } from '@shared/message-types';
 import { colors } from '@shared/design-system';
 
@@ -53,6 +53,8 @@ export interface ConstellationGraphProps {
   onNodeClick?: (node: ConstellationNode) => void;
   className?: string;
   sseUrl?: string;
+  /** Callback when total node count changes */
+  onNodeCountChange?: (count: number) => void;
 }
 
 // ── Constants ────────────────────────────────────────────────
@@ -149,7 +151,8 @@ function orthoInterp(x1: number, y1: number, x2: number, y2: number, t: number) 
 export const ConstellationGraph: React.FC<ConstellationGraphProps> = ({
   onNodeClick,
   className,
-  sseUrl = 'http://localhost:3788/api/stream/events',
+  sseUrl = '/prism-api/api/stream/events',
+  onNodeCountChange,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -166,9 +169,8 @@ export const ConstellationGraph: React.FC<ConstellationGraphProps> = ({
   const frameIdRef = useRef(0);
   const lastFrameRef = useRef(0);
   const eventSourceRef = useRef<EventSource | null>(null);
-
-  // Track total node count for the parent view
-  const [nodeCount, setNodeCount] = useState(0);
+  const onNodeCountChangeRef = useRef(onNodeCountChange);
+  onNodeCountChangeRef.current = onNodeCountChange;
 
   // ── Initialize internal agent nodes in hexagonal ring ──────
 
@@ -224,7 +226,7 @@ export const ConstellationGraph: React.FC<ConstellationGraphProps> = ({
       });
     });
 
-    setNodeCount(nodesRef.current.length);
+    onNodeCountChangeRef.current?.(nodesRef.current.length);
   }, []);
 
   // ── Add external session node ──────────────────────────────
@@ -272,7 +274,7 @@ export const ConstellationGraph: React.FC<ConstellationGraphProps> = ({
       lastActivity: Date.now(),
     });
 
-    setNodeCount(nodesRef.current.length);
+    onNodeCountChangeRef.current?.(nodesRef.current.length);
   }, []);
 
   // ── Fire a message particle between two nodes ──────────────
@@ -893,138 +895,162 @@ export const ConstellationGraph: React.FC<ConstellationGraphProps> = ({
     }
   }, [canvasToLocal, findNodeAt, onNodeClick]);
 
-  // ── SSE subscription ───────────────────────────────────────
+  // ── SSE subscription with reconnection ─────────────────────
 
   useEffect(() => {
-    const es = new EventSource(sseUrl);
-    eventSourceRef.current = es;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let backoff = 1000;
+    let stopped = false;
 
-    // agent-message / message:new
-    es.addEventListener('message:new', (e) => {
-      try {
-        const data = JSON.parse(e.data);
-        const payload = data.data ?? data;
-        const fromAgent = payload.fromAgent as AgentId;
-        const toAgent = payload.toAgent as AgentId | null;
+    function connect() {
+      if (stopped) return;
 
-        if (fromAgent && toAgent) {
-          const fromId = `agent:${fromAgent}`;
-          const toId = `agent:${toAgent}`;
-          fireParticle(fromId, toId, payload.type || 'report');
-          pulseNode(fromAgent);
-          pulseNode(toAgent);
-        } else if (fromAgent) {
-          // Broadcast message — fire to hub
-          fireParticle(`agent:${fromAgent}`, '__prism__', payload.type || 'report');
-          pulseNode(fromAgent);
-        }
-      } catch { /* ignore parse errors */ }
-    });
+      const es = new EventSource(sseUrl);
+      eventSourceRef.current = es;
 
-    // block-modified / memory:update
-    es.addEventListener('memory:update', (e) => {
-      try {
-        const data = JSON.parse(e.data);
-        const payload = data.data ?? data;
-        const agentId = payload.agentId as AgentId;
-        if (agentId) {
-          pulseNode(agentId);
-          fireParticle(`agent:${agentId}`, '__prism__', 'info');
-        }
-      } catch { /* ignore */ }
-    });
+      // agent-message / message:new
+      es.addEventListener('message:new', (e) => {
+        try {
+          const data = JSON.parse(e.data);
+          const payload = data.data ?? data;
+          const fromAgent = payload.fromAgent as AgentId;
+          const toAgent = payload.toAgent as AgentId | null;
 
-    // tool-invoked / tool:activity
-    es.addEventListener('tool:activity', (e) => {
-      try {
-        const data = JSON.parse(e.data);
-        const agentId = data.agentId as AgentId;
-        if (agentId) {
-          pulseNode(agentId);
-        }
-      } catch { /* ignore */ }
-    });
-
-    // agent:health
-    es.addEventListener('agent:health', (e) => {
-      try {
-        const data = JSON.parse(e.data);
-        const payload = data.data ?? data;
-        const agentId = payload.agentId as AgentId;
-        if (!agentId) return;
-
-        const node = nodesRef.current.find(n => n.agentId === agentId);
-        if (node) {
-          if (payload.type === 'failure') {
-            flashFailure(agentId);
-          } else if (payload.to) {
-            node.status = payload.to;
+          if (fromAgent && toAgent) {
+            const fromId = `agent:${fromAgent}`;
+            const toId = `agent:${toAgent}`;
+            fireParticle(fromId, toId, payload.type || 'report');
+            pulseNode(fromAgent);
+            pulseNode(toAgent);
+          } else if (fromAgent) {
+            // Broadcast message — fire to hub
+            fireParticle(`agent:${fromAgent}`, '__prism__', payload.type || 'report');
+            pulseNode(fromAgent);
           }
+        } catch { /* ignore parse errors */ }
+      });
+
+      // block-modified / memory:update
+      es.addEventListener('memory:update', (e) => {
+        try {
+          const data = JSON.parse(e.data);
+          const payload = data.data ?? data;
+          const agentId = payload.agentId as AgentId;
+          if (agentId) {
+            pulseNode(agentId);
+            fireParticle(`agent:${agentId}`, '__prism__', 'info');
+          }
+        } catch { /* ignore */ }
+      });
+
+      // tool-invoked / tool:activity
+      es.addEventListener('tool:activity', (e) => {
+        try {
+          const data = JSON.parse(e.data);
+          const agentId = data.agentId as AgentId;
+          if (agentId) {
+            pulseNode(agentId);
+          }
+        } catch { /* ignore */ }
+      });
+
+      // agent:health
+      es.addEventListener('agent:health', (e) => {
+        try {
+          const data = JSON.parse(e.data);
+          const payload = data.data ?? data;
+          const agentId = payload.agentId as AgentId;
+          if (!agentId) return;
+
+          const node = nodesRef.current.find(n => n.agentId === agentId);
+          if (node) {
+            if (payload.type === 'failure') {
+              flashFailure(agentId);
+            } else if (payload.to) {
+              node.status = payload.to;
+            }
+          }
+        } catch { /* ignore */ }
+      });
+
+      // session:registered
+      es.addEventListener('session:registered', (e) => {
+        try {
+          const data = JSON.parse(e.data);
+          const payload = data.data ?? data;
+          addExternalNode(payload as SessionRegistration);
+        } catch { /* ignore */ }
+      });
+
+      // session:ended
+      es.addEventListener('session:ended', (e) => {
+        try {
+          const data = JSON.parse(e.data);
+          const payload = data.data ?? data;
+          const sessionId = payload.sessionId;
+          const node = nodesRef.current.find(n => n.id === `session:${sessionId}`);
+          if (node) {
+            node.status = 'ended';
+            node.activityGlow = 0;
+          }
+        } catch { /* ignore */ }
+      });
+
+      // suggestion:new
+      es.addEventListener('suggestion:new', (e) => {
+        try {
+          const data = JSON.parse(e.data);
+          const payload = data.data ?? data;
+          const agentId = payload.agentId as AgentId;
+          if (agentId) {
+            pulseNode(agentId);
+            fireParticle(`agent:${agentId}`, '__prism__', 'discovery');
+          }
+        } catch { /* ignore */ }
+      });
+
+      // Generic observation
+      es.addEventListener('observation', (e) => {
+        try {
+          const data = JSON.parse(e.data);
+          const agentId = data.agentId as AgentId;
+          if (agentId) {
+            pulseNode(agentId);
+          }
+        } catch { /* ignore */ }
+      });
+
+      // Connected confirmation
+      es.addEventListener('connected', () => {
+        backoff = 1000; // reset backoff on successful connection
+        // Connection established — visual feedback via hub pulse
+        const hub = nodesRef.current.find(n => n.kind === 'hub');
+        if (hub) hub.activityGlow = 1;
+      });
+
+      es.onerror = () => {
+        // Connection lost — will reconnect with backoff
+        es.close();
+        eventSourceRef.current = null;
+        // Reconnect with exponential backoff
+        if (!stopped) {
+          reconnectTimer = setTimeout(() => {
+            backoff = Math.min(backoff * 2, 30_000);
+            connect();
+          }, backoff);
         }
-      } catch { /* ignore */ }
-    });
+      };
+    }
 
-    // session:registered
-    es.addEventListener('session:registered', (e) => {
-      try {
-        const data = JSON.parse(e.data);
-        const payload = data.data ?? data;
-        addExternalNode(payload as SessionRegistration);
-      } catch { /* ignore */ }
-    });
-
-    // session:ended
-    es.addEventListener('session:ended', (e) => {
-      try {
-        const data = JSON.parse(e.data);
-        const payload = data.data ?? data;
-        const sessionId = payload.sessionId;
-        const node = nodesRef.current.find(n => n.id === `session:${sessionId}`);
-        if (node) {
-          node.status = 'ended';
-          node.activityGlow = 0;
-        }
-      } catch { /* ignore */ }
-    });
-
-    // suggestion:new
-    es.addEventListener('suggestion:new', (e) => {
-      try {
-        const data = JSON.parse(e.data);
-        const payload = data.data ?? data;
-        const agentId = payload.agentId as AgentId;
-        if (agentId) {
-          pulseNode(agentId);
-          fireParticle(`agent:${agentId}`, '__prism__', 'discovery');
-        }
-      } catch { /* ignore */ }
-    });
-
-    // Generic observation
-    es.addEventListener('observation', (e) => {
-      try {
-        const data = JSON.parse(e.data);
-        const agentId = data.agentId as AgentId;
-        if (agentId) {
-          pulseNode(agentId);
-        }
-      } catch { /* ignore */ }
-    });
-
-    // Connected confirmation
-    es.addEventListener('connected', () => {
-      // Pulse the hub to indicate connection
-      const hub = nodesRef.current.find(n => n.kind === 'hub');
-      if (hub) hub.activityGlow = 1;
-    });
-
-    es.onerror = () => {
-      // SSE will auto-reconnect
-    };
+    connect();
 
     return () => {
-      es.close();
-      eventSourceRef.current = null;
+      stopped = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
     };
   }, [sseUrl, fireParticle, pulseNode, flashFailure, addExternalNode]);
 
@@ -1042,26 +1068,23 @@ export const ConstellationGraph: React.FC<ConstellationGraphProps> = ({
     window.addEventListener('resize', handleResize);
 
     // Initial demo: fire a few particles to show life
-    setTimeout(() => {
+    const demoTimers: ReturnType<typeof setTimeout>[] = [];
+    demoTimers.push(setTimeout(() => {
       if (nodesRef.current.length >= 3) {
         fireParticle('agent:listener', '__prism__', 'info');
-        setTimeout(() => fireParticle('__prism__', 'agent:chat', 'response'), 400);
-        setTimeout(() => fireParticle('agent:memory', 'agent:chat', 'report'), 800);
-        setTimeout(() => fireParticle('agent:vision', '__prism__', 'discovery'), 1200);
+        demoTimers.push(setTimeout(() => fireParticle('__prism__', 'agent:chat', 'response'), 400));
+        demoTimers.push(setTimeout(() => fireParticle('agent:memory', 'agent:chat', 'report'), 800));
+        demoTimers.push(setTimeout(() => fireParticle('agent:vision', '__prism__', 'discovery'), 1200));
       }
-    }, 500);
+    }, 500));
 
     return () => {
       runningRef.current = false;
       cancelAnimationFrame(frameIdRef.current);
       window.removeEventListener('resize', handleResize);
+      demoTimers.forEach(t => clearTimeout(t));
     };
   }, [resizeCanvas, initializeNodes, loop, fireParticle]);
-
-  // Expose node count
-  useEffect(() => {
-    setNodeCount(nodesRef.current.length);
-  }, []);
 
   return (
     <div
@@ -1082,6 +1105,6 @@ export const ConstellationGraph: React.FC<ConstellationGraphProps> = ({
   );
 };
 
-// Re-export node type for the view
-export type { AgentId, AgentStatus, ObservationType };
+// Re-export for the view
+export type { AgentId, AgentStatus };
 export { AGENT_COLORS, AGENT_LABELS, INTERNAL_AGENTS };

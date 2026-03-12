@@ -8,12 +8,17 @@ export type AppView =
   | 'digest'
   | 'cortex'
   | 'tasks'
+  | 'memory'
+  | 'actions'
+  | 'activity'
   | 'jira-board'
   | 'email'
   | 'calendar'
   | 'teams'
   | 'workflows'
-  | 'meeting';
+  | 'meeting'
+  | 'vision'
+  | 'email-templates';
 
 export interface PrismSettings {
   deepgramApiKey: string;
@@ -36,6 +41,10 @@ export interface PrismSettings {
   actionAutoExecuteThreshold?: number;
   actionMaxConcurrentAgents?: number;
   actionDefaultModel?: string;
+  // GraphRAG Workbench
+  graphragBaseUrl?: string;          // Default: 'http://localhost:3000'
+  graphragExportIntervalMs?: number; // Default: 30 * 60_000 (30 min)
+  graphragWarmingEnabled?: boolean;  // Default: false (opt-in)
 }
 
 // ── Transcript & Chat ────────────────────────────────────────

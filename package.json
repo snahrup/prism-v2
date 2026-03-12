@@ -10,10 +10,13 @@
     "build:dashboard": "vite build --config vite.dashboard.config.ts",
     "start": "vite build && electron .",
     "preview": "vite preview",
-    "db:migrate": "tsx src/core/storage/migrate.ts"
+    "db:migrate": "tsx src/core/storage/migrate.ts",
+    "test:e2e": "npx playwright test --config playwright.config.ts",
+    "test:e2e:report": "npx playwright show-report e2e-report"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.1.77",
+    "@anthropic-ai/sdk": "^0.78.0",
     "@azure/msal-node": "^5.0.4",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
@@ -37,6 +40,7 @@
     "@radix-ui/react-tabs": "^1.1.13",
     "@radix-ui/react-tooltip": "^1.2.8",
     "better-sqlite3": "^11.8.1",
+    "bufferutil": "^4.1.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -49,10 +53,12 @@
     "recharts": "^3.7.0",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.4.1",
+    "utf-8-validate": "^6.0.6",
     "ws": "^8.16.0"
   },
   "devDependencies": {
     "@electron/rebuild": "^3.6.0",
+    "@playwright/test": "^1.58.2",
     "@tailwindcss/postcss": "^4.1.18",
     "@tailwindcss/typography": "^0.5.19",
     "@tailwindcss/vite": "^4.1.18",
@@ -64,8 +70,9 @@
     "@vitejs/plugin-react": "^4.2.1",
     "autoprefixer": "^10.4.24",
     "cross-env": "^10.1.0",
-    "electron": "^32.0.0",
+    "electron": "^32.3.3",
     "electron-builder": "^24.9.1",
+    "playwright": "^1.58.2",
     "postcss": "^8.5.6",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",

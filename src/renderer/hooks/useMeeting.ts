@@ -1,9 +1,13 @@
 /**
  * useMeeting — Meeting lifecycle (prep, active, debrief) and coaching cards.
  *
- * v2 adapter: Subscribes to agent lifecycle events for meeting phase changes
- * instead of dedicated meeting IPC channels. Coaching cards arrive via
- * agent bus messages.
+ * v2 adapter: Subscribes to both agent bus messages and analyst suggestion
+ * events to receive meeting-related data. During active meetings, analyst
+ * suggestions are transformed into coaching cards.
+ *
+ * Data flow:
+ *   ListenerAgent -> AnalystReport -> ipc-bridge ('analyst:suggestion') -> useMeeting
+ *   Bus messages with meeting payload -> ipc-bridge ('agent:message') -> useMeeting
  */
 import { useState, useCallback, useEffect, useRef } from 'react';
 
@@ -16,6 +20,18 @@ export interface MeetingCoachingCard {
 
 const COACHING_CARD_TTL_MS = 8_000;
 
+/** Map analyst suggestion types to coaching card types */
+function mapSuggestionType(type: string): MeetingCoachingCard['type'] {
+  switch (type) {
+    case 'suggest': return 'say-this';
+    case 'correction': return 'correction';
+    case 'data': return 'data';
+    case 'status': return 'heads-up';
+    case 'redirect': return 'heads-up';
+    default: return 'data';
+  }
+}
+
 export function useMeeting() {
   const [meetingPhase, setMeetingPhase] = useState<string>('inactive');
   const [meetingPrep, setMeetingPrep] = useState<unknown>(null);
@@ -25,13 +41,33 @@ export function useMeeting() {
   const [coachingCards, setCoachingCards] = useState<MeetingCoachingCard[]>([]);
   const [meetingStartedAt, setMeetingStartedAt] = useState<number>(0);
   const cardTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  // Track meeting phase in a ref so event handlers always see the current value
+  const meetingPhaseRef = useRef(meetingPhase);
+  useEffect(() => { meetingPhaseRef.current = meetingPhase; }, [meetingPhase]);
 
-  // v2: Subscribe to agent lifecycle events for meeting-related messages
+  /** Schedule auto-dismiss for a coaching card */
+  const scheduleCardDismiss = useCallback((cardId: string) => {
+    const timer = setTimeout(() => {
+      setCoachingCards((prev) => prev.filter((c) => c.id !== cardId));
+      cardTimersRef.current.delete(cardId);
+    }, COACHING_CARD_TTL_MS);
+    cardTimersRef.current.set(cardId, timer);
+  }, []);
+
+  // Subscribe to agent bus messages and analyst suggestions
   useEffect(() => {
-    const disposers = [
-      // Listen for agent messages that carry meeting info
+    const disposers: Array<() => void> = [];
+
+    // 1. Listen for bus messages that carry meeting lifecycle data.
+    //    The ipc-bridge forwards bus messages as { msgId, from, to, type, priority, payload, timestamp }.
+    //    The `type` field is MessageType ('report', 'request', etc.), and meeting-specific data
+    //    would be nested inside `payload`. Also handle the legacy `meeting:*` type format
+    //    in case the backend adds dedicated meeting events in the future.
+    disposers.push(
       window.prism.agents.onMessage((msg: unknown) => {
         const m = msg as Record<string, unknown>;
+
+        // Legacy format: direct meeting event types (for future backend support)
         if (m.type === 'meeting:phase-change') {
           const phase = m.phase as string;
           setMeetingPhase(phase);
@@ -52,33 +88,107 @@ export function useMeeting() {
         if (m.type === 'meeting:coaching-card') {
           const card = m.card as MeetingCoachingCard;
           setCoachingCards((prev) => [...prev.slice(-4), card]);
-          const timer = setTimeout(() => {
-            setCoachingCards((prev) => prev.filter((c) => c.id !== card.id));
-            cardTimersRef.current.delete(card.id);
-          }, COACHING_CARD_TTL_MS);
-          cardTimersRef.current.set(card.id, timer);
+          scheduleCardDismiss(card.id);
         }
         if (m.type === 'focus:debrief-complete') {
           setFocusDebrief(m.debrief);
         }
+
+        // v2 format: bus message with payload containing meeting data.
+        // Check payload.kind for meeting-related reports from agents.
+        if (m.type === 'report' && m.payload) {
+          const payload = m.payload as Record<string, unknown>;
+          if (payload.kind === 'meeting-phase-change') {
+            const phase = payload.phase as string;
+            setMeetingPhase(phase);
+            if (phase === 'active') setMeetingStartedAt(Date.now());
+          }
+          if (payload.kind === 'meeting-prep') {
+            setMeetingPrep(payload.content);
+            setMeetingInfo(payload.meetingInfo);
+          }
+          if (payload.kind === 'meeting-debrief') {
+            setMeetingDebrief(payload.content);
+            setMeetingPhase('debrief-complete');
+          }
+        }
       }),
-    ];
+    );
+
+    // 2. Subscribe to analyst suggestions — during active meetings, these contain
+    //    coaching output from the ListenerAgent that should be displayed as cards.
+    //    The ipc-bridge emits 'analyst:suggestion' with { suggestions: [...], text, ... }
+    disposers.push(
+      window.prism.analyst.onSuggestion((report: unknown) => {
+        // Only transform to coaching cards during active meeting
+        if (meetingPhaseRef.current !== 'active') return;
+
+        const r = report as Record<string, unknown>;
+        const suggestions = r.suggestions as Array<{ id: string; type: string; content: string }> | undefined;
+        if (!Array.isArray(suggestions) || suggestions.length === 0) return;
+
+        const newCards: MeetingCoachingCard[] = suggestions.map((s) => ({
+          id: s.id || `cc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+          type: mapSuggestionType(s.type),
+          content: s.content,
+          timestamp: Date.now(),
+        }));
+
+        setCoachingCards((prev) => [...prev.slice(-(4 - newCards.length)), ...newCards].slice(-5));
+        for (const card of newCards) {
+          scheduleCardDismiss(card.id);
+        }
+      }),
+    );
 
     return () => {
       disposers.forEach((d) => d());
       for (const timer of cardTimersRef.current.values()) clearTimeout(timer);
       cardTimersRef.current.clear();
     };
-  }, []);
+  }, [scheduleCardDismiss]);
 
   const handleStartMeeting = useCallback(async (_info?: unknown) => {
-    // v2: Will be wired via chat directive "start meeting"
     setMeetingPhase('active');
     setMeetingStartedAt(Date.now());
+
+    // Read the meeting_context memory block (which the listener agent writes to)
+    // to populate meetingInfo with any existing meeting data.
+    try {
+      const block = await window.prism.blocks.get('meeting_context');
+      if (block) {
+        const b = block as { value?: string };
+        if (b.value) {
+          setMeetingInfo(b.value);
+        }
+      }
+    } catch {
+      // Non-critical — meeting can proceed without context block
+    }
   }, []);
 
   const handleEndMeeting = useCallback(async () => {
     setMeetingPhase('debrief');
+
+    // Trigger debrief generation via the digest/summary pipeline.
+    // The summary agent reads meeting_context, transcript_summary, etc.
+    try {
+      const result = await window.prism.digest.generate('', '');
+      const r = result as { success?: boolean; response?: string; error?: string } | null;
+      if (r && typeof r === 'object') {
+        if (r.response || r.success) {
+          setMeetingDebrief(r.response || 'Meeting debrief generated. Check the Digest view for details.');
+          setMeetingPhase('debrief-complete');
+        } else if (r.error) {
+          setMeetingDebrief(`Debrief generation failed: ${r.error}`);
+          setMeetingPhase('debrief-complete');
+        }
+      }
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      setMeetingDebrief(`Debrief generation failed: ${errMsg}`);
+      setMeetingPhase('debrief-complete');
+    }
   }, []);
 
   const handleClearMeeting = useCallback(() => {

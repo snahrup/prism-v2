@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { EventEmitter } from 'events';
 import { getCoreDb } from './db';
 import type { WorkingMemory } from './working-memory';
 import type { AgentId, MemoryBlockSchema, MemoryBlockModification } from '../../shared/agent-types';
@@ -45,7 +46,7 @@ function historyRowToModification(row: BlockHistoryRow): MemoryBlockModification
  * All writes are transactional (state upsert + history log in one tx).
  * Keeps WorkingMemory in sync as the volatile mirror.
  */
-export class MemoryBlockManager {
+export class MemoryBlockManager extends EventEmitter {
   private db: Database.Database;
   private workingMemory: WorkingMemory;
   private schemas = new Map<string, MemoryBlockSchema>();
@@ -61,6 +62,7 @@ export class MemoryBlockManager {
   };
 
   constructor(workingMemory: WorkingMemory) {
+    super();
     this.db = getCoreDb();
     this.workingMemory = workingMemory;
 
@@ -211,6 +213,9 @@ export class MemoryBlockManager {
 
     // Update volatile working memory mirror
     this.workingMemory.setBlock(label, value, agentId);
+
+    // Notify listeners of block modification
+    this.emit('modified', { label, agentId, newLength: value.length, timestamp: now });
   }
 
   // ── Read ──────────────────────────────────────────────────────
@@ -316,19 +321,21 @@ export class MemoryBlockManager {
    * Get all blocks with their current state and schema metadata.
    * Used by the IPC bridge for the blocks:getAll handler.
    */
-  getAllBlocks(): Array<{ label: string; description: string; value: string; owner: string; readers: string[]; version: number; updatedAt: number; updatedBy: string }> {
-    const result: Array<{ label: string; description: string; value: string; owner: string; readers: string[]; version: number; updatedAt: number; updatedBy: string }> = [];
+  getAllBlocks(): Array<{ label: string; description: string; value: string; owner: string; readers: string[]; version: number; updatedAt: number; updatedBy: string; charCount: number }> {
+    const result: Array<{ label: string; description: string; value: string; owner: string; readers: string[]; version: number; updatedAt: number; updatedBy: string; charCount: number }> = [];
     for (const [label, schema] of this.schemas) {
       const state = this.workingMemory.getBlockState(label);
+      const value = this.workingMemory.getBlock(label);
       result.push({
         label,
         description: schema.description,
-        value: this.workingMemory.getBlock(label),
+        value,
         owner: schema.owner,
         readers: schema.readers,
         version: state?.version ?? 0,
         updatedAt: state?.updatedAt ?? 0,
         updatedBy: state?.updatedBy ?? schema.owner,
+        charCount: value?.length ?? 0,
       });
     }
     return result;

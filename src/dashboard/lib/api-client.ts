@@ -5,7 +5,7 @@
 import type { ApiResponse, AgentListResponse, MessageListResponse, MemorySearchResponse, MemoryEntry, MemoryBlocksResponse, MemoryBlockHistoryResponse, ObservationsResponse, ToolListResponse, DirectiveListResponse, ActionListResponse, ConfigGetResponse, SessionListResponse, VisionStatusResponse } from '@shared/api-types';
 import type { AgentId, ObservationType } from '@shared/agent-types';
 
-const BASE = 'http://localhost:3788/api';
+const BASE = '/prism-api/api';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
@@ -28,7 +28,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 // ── Health ───────────────────────────────────────────────────────
 
 export const health = {
-  check: () => request<{ ok: boolean; service: string; uptime: number; timestamp: number }>('/health'),
+  check: async (): Promise<{ ok: boolean; service: string; uptime: number; timestamp: number }> => {
+    // Health endpoint returns flat JSON (not the ApiResponse envelope)
+    const res = await fetch(`${BASE}/health`, { headers: { 'Content-Type': 'application/json' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  },
 };
 
 // ── Agents ──────────────────────────────────────────────────────
@@ -127,9 +132,13 @@ export const directives = {
 // ── Sessions ────────────────────────────────────────────────────
 
 export const sessions = {
-  list: (status?: string) => {
-    const qs = status ? `?status=${status}` : '';
-    return request<SessionListResponse>(`/sessions${qs}`);
+  list: (status?: string, params?: { limit?: number; offset?: number }) => {
+    const qs = new URLSearchParams();
+    if (status) qs.set('status', status);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    if (params?.offset) qs.set('offset', String(params.offset));
+    const query = qs.toString();
+    return request<SessionListResponse>(`/sessions${query ? `?${query}` : ''}`);
   },
   byName: (name: string) => request<unknown>(`/sessions/by-name/${name}`),
   end: (id: string) => request<{ sessionId: string; ended: boolean }>(`/sessions/${id}`, { method: 'DELETE' }),
@@ -162,6 +171,20 @@ export const vision = {
   status: () => request<VisionStatusResponse>('/vision'),
 };
 
+// ── GraphRAG ────────────────────────────────────────────────────
+
+export const graphrag = {
+  status: () => request<{ configured: boolean; connected?: boolean; baseUrl?: string; kgName?: string; corpusStats?: { entities: number; relationships: number; communities: number; text_units?: number; last_index_time?: string }; error?: string }>('/graphrag/status'),
+  query: (message: string, method: string = 'local') =>
+    request<{ answer: string; highlights: unknown[] }>('/graphrag/query', {
+      method: 'POST',
+      body: JSON.stringify({ message, method }),
+    }),
+  entities: () => request<{ entities: unknown[]; count: number }>('/graphrag/entities'),
+  relationships: () => request<{ relationships: unknown[]; count: number }>('/graphrag/relationships'),
+  communities: () => request<{ communities: unknown[]; count: number }>('/graphrag/communities'),
+};
+
 // ── Bundled export ──────────────────────────────────────────────
 
 export const api = {
@@ -177,4 +200,5 @@ export const api = {
   actions,
   config,
   vision,
+  graphrag,
 };

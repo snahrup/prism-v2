@@ -8,7 +8,7 @@ export const outlookTools: Tool[] = [
   {
     name: 'outlook.listEmails',
     description: 'List recent emails from Outlook inbox',
-    category: 'email',
+    category: 'outlook',
     parameters: {
       folder: { type: 'string', description: 'Folder name (default: Inbox)' },
       maxResults: { type: 'number', description: 'Max results to return (default 20)' },
@@ -21,7 +21,7 @@ export const outlookTools: Tool[] = [
   {
     name: 'outlook.getMessage',
     description: 'Get a single email message by ID',
-    category: 'email',
+    category: 'outlook',
     parameters: {
       messageId: { type: 'string', description: 'Message ID', required: true },
     },
@@ -32,7 +32,7 @@ export const outlookTools: Tool[] = [
   {
     name: 'outlook.sendEmail',
     description: 'Send a new email via Outlook',
-    category: 'email',
+    category: 'outlook',
     parameters: {
       to: { type: 'string', description: 'Recipient email address(es), comma-separated', required: true },
       subject: { type: 'string', description: 'Email subject', required: true },
@@ -46,7 +46,7 @@ export const outlookTools: Tool[] = [
   {
     name: 'outlook.reply',
     description: 'Reply to an existing email',
-    category: 'email',
+    category: 'outlook',
     parameters: {
       messageId: { type: 'string', description: 'Original message ID to reply to', required: true },
       body: { type: 'string', description: 'Reply body text', required: true },
@@ -59,7 +59,7 @@ export const outlookTools: Tool[] = [
   {
     name: 'outlook.createDraft',
     description: 'Create a draft email without sending',
-    category: 'email',
+    category: 'outlook',
     parameters: {
       to: { type: 'string', description: 'Recipient email address(es), comma-separated', required: true },
       subject: { type: 'string', description: 'Email subject', required: true },

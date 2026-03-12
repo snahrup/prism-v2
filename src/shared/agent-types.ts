@@ -89,6 +89,7 @@ export const DEFAULT_MEMORY_BLOCKS: MemoryBlockSchema[] = [
   { label: 'strategic_insights', description: 'Cross-session patterns, hypotheses, and strategic observations. The memory agent writes its deep analysis here.', maxChars: 3000, owner: 'memory', readers: ['chat'], persistent: true },
   { label: 'chat_context', description: 'Summary of recent chat conversation with the user for continuity across agent invocations.', maxChars: 2000, owner: 'chat', readers: ['memory', 'summary'], persistent: false },
   { label: 'digest', description: 'Latest session digest/summary. Written by summary agent.', maxChars: 3000, owner: 'summary', readers: ['chat', 'memory'], persistent: false },
+  { label: 'graphrag_context', description: 'Cached GraphRAG knowledge graph context. Contains recent query results, entity highlights, and enriched context from periodic knowledge graph warming. Read by agents to get relational intelligence without querying directly.', maxChars: 3000, owner: 'chat', readers: ['memory', 'listener', 'summary'], persistent: false },
 ];
 
 // ── Observation Log ─────────────────────────────────────────
@@ -102,7 +103,9 @@ export type ObservationType =
   | 'failure'
   | 'recovery'
   | 'vision-capture'
-  | 'context-budget-trim';
+  | 'context-budget-trim'
+  | 'subprocess-spawn'
+  | 'subprocess-exit';
 
 export interface ObservationEntry {
   id: string;
@@ -138,6 +141,7 @@ export interface VisionMonitorCapture {
   width: number;
   height: number;
   screenshotPath: string;   // path to saved screenshot
+  thumbnailDataUrl?: string; // base64 data URL for thumbnail rendering (optional, not persisted to DB)
   ocrText: string;
   activeWindow: string;     // foreground window title
 }

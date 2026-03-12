@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../lib/api-client';
 import type { SSEEvent } from '../lib/sse-client';
-import type { MemoryBlockState, MemoryBlockSchema, MemoryBlockModification, AgentId } from '@shared/agent-types';
+import type { MemoryBlockSchema, MemoryBlockModification, AgentId } from '@shared/agent-types';
 
 const AGENT_COLORS: Record<AgentId, string> = {
   chat: 'var(--agent-chat)',
@@ -12,7 +12,13 @@ const AGENT_COLORS: Record<AgentId, string> = {
   vision: 'var(--agent-vision)',
 };
 
-interface BlockWithSchema extends MemoryBlockState {
+interface BlockWithSchema {
+  label: string;
+  value: string;
+  updatedAt: number;
+  updatedBy: AgentId;
+  version: number;
+  charCount: number;
   schema: MemoryBlockSchema;
 }
 
@@ -27,16 +33,21 @@ export function BlockInspector({ sseEvents }: Props) {
   const [selectedBlock, setSelectedBlock] = useState<string | null>(null);
   const [history, setHistory] = useState<MemoryBlockModification[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const mountedRef = useRef(true);
+  const prevSSECountRef = useRef(sseEvents.length);
 
   const fetchBlocks = useCallback(async () => {
     try {
-      const data = await api.blocks.list();
-      setBlocks(data.blocks as BlockWithSchema[]);
+      const res = await api.blocks.list();
+      if (!mountedRef.current) return;
+      const list: BlockWithSchema[] = res?.blocks ?? [];
+      setBlocks(list);
       setError(null);
     } catch (e) {
+      if (!mountedRef.current) return;
       setError(e instanceof Error ? e.message : 'Failed to fetch blocks');
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, []);
 
@@ -45,23 +56,31 @@ export function BlockInspector({ sseEvents }: Props) {
     setHistoryLoading(true);
     try {
       const data = await api.blocks.history(label, 50);
-      setHistory(data.modifications);
+      if (!mountedRef.current) return;
+      setHistory(data?.modifications ?? (data as any)?.history ?? []);
     } catch (e) {
+      if (!mountedRef.current) return;
       setHistory([]);
     } finally {
-      setHistoryLoading(false);
+      if (mountedRef.current) setHistoryLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     fetchBlocks();
     const interval = setInterval(fetchBlocks, 20_000);
-    return () => clearInterval(interval);
+    return () => {
+      mountedRef.current = false;
+      clearInterval(interval);
+    };
   }, [fetchBlocks]);
 
-  // Refresh on SSE memory events
+  // Refresh on SSE memory events — only when NEW events arrive, not on mount
   useEffect(() => {
-    if (sseEvents.length > 0) {
+    const prevCount = prevSSECountRef.current;
+    prevSSECountRef.current = sseEvents.length;
+    if (sseEvents.length > prevCount) {
       fetchBlocks();
     }
   }, [sseEvents.length, fetchBlocks]);
@@ -128,7 +147,7 @@ export function BlockInspector({ sseEvents }: Props) {
                     {selectedBlockData.label}
                   </div>
                   <div className="ui-text" style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
-                    {selectedBlockData.schema.description}
+                    {selectedBlockData.schema?.description || 'No description'}
                   </div>
                 </div>
 
@@ -142,14 +161,14 @@ export function BlockInspector({ sseEvents }: Props) {
                   borderRadius: 'var(--radius-sm)',
                   marginBottom: '1rem',
                 }}>
-                  <MetaItem label="Owner" value={selectedBlockData.schema.owner} color={AGENT_COLORS[selectedBlockData.schema.owner]} />
+                  <MetaItem label="Owner" value={selectedBlockData.schema?.owner ?? 'unknown'} color={AGENT_COLORS[selectedBlockData.schema?.owner] ?? 'var(--text-secondary)'} />
                   <MetaItem label="Version" value={`v${selectedBlockData.version}`} />
-                  <MetaItem label="Chars" value={`${selectedBlockData.charCount} / ${selectedBlockData.schema.maxChars}`} />
-                  <MetaItem label="Capacity" value={`${selectedBlockData.schema.maxChars > 0 ? Math.round((selectedBlockData.charCount / selectedBlockData.schema.maxChars) * 100) : 0}%`} color={getCapacityColor(selectedBlockData.charCount, selectedBlockData.schema.maxChars)} />
-                  <MetaItem label="Persistent" value={selectedBlockData.schema.persistent ? 'Yes' : 'No'} />
-                  <MetaItem label="Updated By" value={selectedBlockData.updatedBy} color={AGENT_COLORS[selectedBlockData.updatedBy]} />
+                  <MetaItem label="Chars" value={`${selectedBlockData.charCount} / ${selectedBlockData.schema?.maxChars ?? 0}`} />
+                  <MetaItem label="Capacity" value={`${(selectedBlockData.schema?.maxChars ?? 0) > 0 ? Math.round((selectedBlockData.charCount / selectedBlockData.schema.maxChars) * 100) : 0}%`} color={getCapacityColor(selectedBlockData.charCount, selectedBlockData.schema?.maxChars ?? 0)} />
+                  <MetaItem label="Persistent" value={selectedBlockData.schema?.persistent ? 'Yes' : 'No'} />
+                  <MetaItem label="Updated By" value={selectedBlockData.updatedBy ?? 'unknown'} color={AGENT_COLORS[selectedBlockData.updatedBy] ?? 'var(--text-secondary)'} />
                   <MetaItem label="Updated At" value={selectedBlockData.updatedAt ? new Date(selectedBlockData.updatedAt).toLocaleTimeString() : 'never'} />
-                  <MetaItem label="Readers" value={selectedBlockData.schema.readers.join(', ')} />
+                  <MetaItem label="Readers" value={Array.isArray(selectedBlockData.schema?.readers) ? selectedBlockData.schema.readers.join(', ') : 'none'} />
                 </div>
 
                 {/* Capacity bar */}
@@ -162,8 +181,8 @@ export function BlockInspector({ sseEvents }: Props) {
                 }}>
                   <div style={{
                     height: '100%',
-                    width: `${selectedBlockData.schema.maxChars > 0 ? Math.min((selectedBlockData.charCount / selectedBlockData.schema.maxChars) * 100, 100) : 0}%`,
-                    background: getCapacityColor(selectedBlockData.charCount, selectedBlockData.schema.maxChars),
+                    width: `${(selectedBlockData.schema?.maxChars ?? 0) > 0 ? Math.min((selectedBlockData.charCount / selectedBlockData.schema.maxChars) * 100, 100) : 0}%`,
+                    background: getCapacityColor(selectedBlockData.charCount, selectedBlockData.schema?.maxChars ?? 0),
                     borderRadius: '2px',
                     transition: 'width 0.3s ease',
                   }} />
@@ -227,8 +246,9 @@ function BlockCard({
   selected: boolean;
   onClick: () => void;
 }) {
-  const ownerColor = AGENT_COLORS[block.schema.owner] ?? 'var(--text-secondary)';
-  const capacityPct = block.schema.maxChars > 0 ? Math.round((block.charCount / block.schema.maxChars) * 100) : 0;
+  const ownerColor = AGENT_COLORS[block.schema?.owner] ?? 'var(--text-secondary)';
+  const maxChars = block.schema?.maxChars ?? 0;
+  const capacityPct = maxChars > 0 ? Math.round((block.charCount / maxChars) * 100) : 0;
 
   return (
     <div
@@ -250,7 +270,7 @@ function BlockCard({
             {block.label}
           </div>
           <span className="mono-text" style={{ fontSize: '0.6875rem', color: ownerColor }}>
-            {block.schema.owner}
+            {block.schema?.owner ?? 'unknown'}
           </span>
         </div>
 
@@ -265,21 +285,21 @@ function BlockCard({
           <div style={{
             height: '100%',
             width: `${Math.min(capacityPct, 100)}%`,
-            background: getCapacityColor(block.charCount, block.schema.maxChars),
+            background: getCapacityColor(block.charCount, maxChars),
             borderRadius: '1.5px',
           }} />
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span className="mono-text" style={{ fontSize: '0.6875rem', color: 'var(--text-tertiary)' }}>
-            {block.charCount} / {block.schema.maxChars} chars ({capacityPct}%)
+            {block.charCount} / {maxChars} chars ({capacityPct}%)
           </span>
           <span className="mono-text" style={{ fontSize: '0.6875rem', color: 'var(--text-tertiary)' }}>
             v{block.version}
           </span>
         </div>
 
-        {block.schema.persistent && (
+        {block.schema?.persistent && (
           <span className="mono-text" style={{
             fontSize: '0.625rem',
             color: 'var(--accent-success)',

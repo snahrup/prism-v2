@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../lib/api-client';
 import type { MemoryEntry } from '@shared/api-types';
 
@@ -19,49 +19,76 @@ export function MemoryExplorer() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('');
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  // Categories loaded once from an unfiltered fetch so the dropdown never loses options
   const [categories, setCategories] = useState<string[]>([]);
+  const categoriesLoaded = useRef(false);
+  // Guard against state updates after unmount
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  // Fetch the full category list once on mount (unfiltered) so the dropdown
+  // always shows every category, not just categories in filtered results.
+  useEffect(() => {
+    if (categoriesLoaded.current) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await api.memory.list({ limit: 500 });
+        if (cancelled || !mountedRef.current) return;
+        const cats = new Set((data.results ?? []).map(e => e.category));
+        setCategories(Array.from(cats).sort());
+        categoriesLoaded.current = true;
+      } catch {
+        // Non-critical — categories just stay empty
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   const fetchEntries = useCallback(async () => {
     setLoading(true);
     try {
+      let data: { results: MemoryEntry[]; total: number };
       if (searchQuery.trim()) {
-        const data = await api.memory.search(searchQuery, {
+        data = await api.memory.search(searchQuery, {
           category: selectedCategory || undefined,
           limit: 50,
         });
-        setEntries(data.results);
       } else {
-        const data = await api.memory.list({
+        data = await api.memory.list({
           category: selectedCategory || undefined,
           limit: 50,
         });
-        setEntries(data.results);
       }
+      if (!mountedRef.current) return;
+      setEntries(data.results ?? []);
       setError(null);
     } catch (e) {
+      if (!mountedRef.current) return;
       setError(e instanceof Error ? e.message : 'Failed to fetch memories');
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, [searchQuery, selectedCategory]);
 
-  // Extract unique categories from entries
+  // Fetch on mount and when filters change — debounce search input
   useEffect(() => {
-    const cats = new Set(entries.map(e => e.category));
-    setCategories(Array.from(cats).sort());
-  }, [entries]);
-
-  // Fetch on mount and when filters change
-  useEffect(() => {
-    const timer = setTimeout(fetchEntries, searchQuery ? 300 : 0); // debounce search
+    const timer = setTimeout(fetchEntries, searchQuery ? 300 : 0);
     return () => clearTimeout(timer);
   }, [fetchEntries]);
 
   const handleDelete = async (id: number) => {
+    if (!window.confirm('Delete this memory permanently?')) return;
     try {
       await api.memory.delete(id);
+      if (!mountedRef.current) return;
       setEntries(prev => prev.filter(e => e.id !== id));
     } catch (e) {
+      if (!mountedRef.current) return;
       setError(e instanceof Error ? e.message : 'Failed to delete');
     }
   };
@@ -154,8 +181,8 @@ export function MemoryExplorer() {
         </div>
       )}
 
-      {/* Results */}
-      {loading ? (
+      {/* Results — show stale data with loading indicator to prevent content flash */}
+      {loading && entries.length === 0 ? (
         <div className="ui-text" style={{ color: 'var(--text-tertiary)', padding: '2rem 0' }}>
           Searching...
         </div>
@@ -164,7 +191,7 @@ export function MemoryExplorer() {
           No memories found.
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', opacity: loading ? 0.6 : 1, transition: 'opacity 150ms ease' }}>
           {entries.map(entry => (
             <MemoryCard
               key={entry.id}
@@ -194,6 +221,7 @@ function MemoryCard({
   onDelete: () => void;
 }) {
   const catColor = CATEGORY_COLORS[entry.category] ?? 'var(--text-secondary)';
+  const confidence = entry.confidence ?? 0;
 
   return (
     <div className="prism-card" style={{ padding: 0, overflow: 'hidden', cursor: 'pointer' }} onClick={onToggle}>
@@ -242,8 +270,8 @@ function MemoryCard({
               <div className="mono-text" style={{ fontSize: '0.625rem', color: 'var(--text-tertiary)', textTransform: 'uppercase' }}>
                 Conf
               </div>
-              <div className="mono-text" style={{ fontSize: '0.8125rem', color: entry.confidence >= 0.8 ? 'var(--accent-success)' : 'var(--accent-warning)' }}>
-                {(entry.confidence * 100).toFixed(0)}%
+              <div className="mono-text" style={{ fontSize: '0.8125rem', color: confidence >= 0.8 ? 'var(--accent-success)' : 'var(--accent-warning)' }}>
+                {(confidence * 100).toFixed(0)}%
               </div>
             </div>
             <div style={{ textAlign: 'center' }}>
@@ -251,7 +279,7 @@ function MemoryCard({
                 Hits
               </div>
               <div className="mono-text" style={{ fontSize: '0.8125rem', color: 'var(--text-primary)' }}>
-                {entry.accessCount}
+                {entry.accessCount ?? 0}
               </div>
             </div>
           </div>
@@ -269,8 +297,8 @@ function MemoryCard({
             flexWrap: 'wrap',
           }}>
             <MetaItem label="Source" value={entry.source || 'unknown'} />
-            <MetaItem label="Created" value={new Date(entry.createdAt).toLocaleString()} />
-            <MetaItem label="Updated" value={new Date(entry.updatedAt).toLocaleString()} />
+            <MetaItem label="Created" value={formatTimestamp(entry.createdAt)} />
+            <MetaItem label="Updated" value={formatTimestamp(entry.updatedAt)} />
             <MetaItem label="ID" value={String(entry.id)} />
 
             <button
@@ -293,6 +321,16 @@ function MemoryCard({
       </div>
     </div>
   );
+}
+
+/** Safely format a timestamp — handles both epoch-seconds and epoch-ms. */
+function formatTimestamp(ts: number | undefined | null): string {
+  if (ts == null || ts === 0) return 'unknown';
+  // Heuristic: if the value is below 1e12 it is likely epoch-seconds, not ms
+  const ms = ts < 1e12 ? ts * 1000 : ts;
+  const d = new Date(ms);
+  if (isNaN(d.getTime())) return 'invalid';
+  return d.toLocaleString();
 }
 
 function MetaItem({ label, value }: { label: string; value: string }) {

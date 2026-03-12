@@ -27,7 +27,7 @@ export const MAIN_MIN_WIDTH = 900;
 export const MAIN_MIN_HEIGHT = 600;
 
 export const WIDGET_WIDTH = 380;
-export const WIDGET_COLLAPSED_HEIGHT = 52;
+export const WIDGET_COLLAPSED_HEIGHT = 56;
 export const WIDGET_EXPANDED_HEIGHT = 520;
 
 export const BAR_WIDTH = 600;
@@ -41,12 +41,13 @@ let barWindow: BrowserWindow | null = null;
 
 // ── Helpers ────────────────────────────────────────────────────────
 
-function loadUrl(win: BrowserWindow, route = ''): void {
+function loadUrl(win: BrowserWindow, queryParams?: Record<string, string>): void {
   if (VITE_DEV_SERVER_URL) {
-    win.loadURL(`${VITE_DEV_SERVER_URL}${route ? `#${route}` : ''}`);
+    const qs = queryParams ? `?${new URLSearchParams(queryParams).toString()}` : '';
+    win.loadURL(`${VITE_DEV_SERVER_URL}${qs}`);
   } else {
     win.loadFile(path.join(DIST_RENDERER, 'index.html'), {
-      hash: route || undefined,
+      query: queryParams,
     });
   }
 }
@@ -66,6 +67,8 @@ export function createMainWindow(): BrowserWindow {
     minWidth: MAIN_MIN_WIDTH,
     minHeight: MAIN_MIN_HEIGHT,
     title: 'Prism',
+    frame: false,
+    backgroundColor: '#1a1714',
     show: false,
     webPreferences: {
       preload: PRELOAD,
@@ -75,9 +78,33 @@ export function createMainWindow(): BrowserWindow {
     },
   });
 
-  // Show when ready to avoid white flash
+  console.log('[windows] Main window created, id:', mainWindow.id);
+
+  // Keyboard shortcuts for frameless window (zoom, devtools, reload)
+  mainWindow.webContents.on('before-input-event', (_event, input) => {
+    if (!mainWindow) return;
+    const wc = mainWindow.webContents;
+    const ctrl = input.control || input.meta;
+    if (ctrl && input.key === '=') { wc.setZoomLevel(wc.getZoomLevel() + 0.5); }
+    else if (ctrl && input.key === '-') { wc.setZoomLevel(wc.getZoomLevel() - 0.5); }
+    else if (ctrl && input.key === '0') { wc.setZoomLevel(0); }
+    else if (ctrl && input.shift && input.key === 'I') { wc.toggleDevTools(); }
+    else if (ctrl && input.key === 'r') { wc.reload(); }
+  });
+
+  // Show when ready
   mainWindow.once('ready-to-show', () => {
+    console.log('[windows] Main window ready-to-show, making visible');
     mainWindow?.show();
+  });
+
+  // Log renderer errors
+  mainWindow.webContents.on('did-fail-load', (_e, code, desc) => {
+    console.error('[windows] Main window failed to load:', code, desc);
+  });
+
+  mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    console.error('[windows] Main renderer crashed:', details.reason);
   });
 
   mainWindow.on('closed', () => {
@@ -102,13 +129,18 @@ export function createWidgetWindow(): BrowserWindow {
   const primaryDisplay = screen.getPrimaryDisplay();
   const { width: screenWidth, height: screenHeight } = primaryDisplay.workAreaSize;
 
+  const widgetY = screenHeight - WIDGET_COLLAPSED_HEIGHT - 20;
+  widgetBottomY = widgetY + WIDGET_COLLAPSED_HEIGHT; // bottom edge position
+  widgetIsExpanded = false;
+
   widgetWindow = new BrowserWindow({
     width: WIDGET_WIDTH,
     height: WIDGET_COLLAPSED_HEIGHT,
     x: screenWidth - WIDGET_WIDTH - 20,
-    y: screenHeight - WIDGET_COLLAPSED_HEIGHT - 20,
+    y: widgetY,
     frame: false,
     transparent: true,
+    backgroundColor: '#00000000',
     alwaysOnTop: true,
     resizable: false,
     skipTaskbar: true,
@@ -121,23 +153,26 @@ export function createWidgetWindow(): BrowserWindow {
     },
   });
 
-  // Electron 32+ acrylic material for frosted glass on Windows 11
-  try {
-    (widgetWindow as any).setBackgroundMaterial('acrylic');
-  } catch {
-    // Falls back gracefully on older Electron or non-Windows platforms
-    console.log('[windows] setBackgroundMaterial not available — using transparent fallback');
-  }
+  console.log('[windows] Widget window created, bounds:', JSON.stringify(widgetWindow.getBounds()));
 
   widgetWindow.once('ready-to-show', () => {
+    console.log('[windows] Widget ready-to-show, making visible');
     widgetWindow?.show();
+  });
+
+  // Track position after user drags the widget — keeps expand/collapse bottom-anchored
+  widgetWindow.on('moved', () => {
+    if (!widgetWindow || widgetWindow.isDestroyed()) return;
+    const [, y] = widgetWindow.getPosition();
+    const [, h] = [widgetWindow.getSize()[0], widgetWindow.getSize()[1]];
+    widgetBottomY = y + h;
   });
 
   widgetWindow.on('closed', () => {
     widgetWindow = null;
   });
 
-  loadUrl(widgetWindow, '/widget');
+  loadUrl(widgetWindow, { mode: 'chat-widget' });
 
   return widgetWindow;
 }
@@ -187,30 +222,50 @@ export function createBarWindow(): BrowserWindow {
     barWindow = null;
   });
 
-  loadUrl(barWindow, '/bar');
+  loadUrl(barWindow, { mode: 'bar' });
 
   return barWindow;
 }
 
 // ── Widget State Mutations ─────────────────────────────────────────
 
+// Track the widget's position for expand/collapse
+let widgetBottomY = 0;
+let widgetIsExpanded = false;
+
 export function setWidgetExpanded(expanded: boolean): void {
   if (!widgetWindow || widgetWindow.isDestroyed()) return;
+  if (expanded === widgetIsExpanded) return; // no-op if already in this state
 
-  const [x, y] = widgetWindow.getPosition();
+  widgetIsExpanded = expanded;
+  const [x, currentY] = widgetWindow.getPosition();
   const newHeight = expanded ? WIDGET_EXPANDED_HEIGHT : WIDGET_COLLAPSED_HEIGHT;
 
-  // Anchor to bottom — shift y up when expanding
-  const yDelta = expanded
-    ? -(WIDGET_EXPANDED_HEIGHT - WIDGET_COLLAPSED_HEIGHT)
-    : (WIDGET_EXPANDED_HEIGHT - WIDGET_COLLAPSED_HEIGHT);
+  // Smart direction: expand downward if near top of screen, upward if near bottom
+  // "Near top" = expanding upward would push the pill off-screen (Y < 0)
+  const upwardY = widgetBottomY - newHeight;
+
+  let newY: number;
+  if (expanded && upwardY < 0) {
+    // Expand downward — keep pill at current position, panel grows below
+    newY = currentY;
+  } else if (!expanded && currentY + WIDGET_COLLAPSED_HEIGHT < widgetBottomY - 10) {
+    // Was expanded downward — collapse back to the pill's top position
+    newY = currentY;
+  } else {
+    // Normal bottom-anchored expand/collapse
+    newY = upwardY;
+  }
 
   widgetWindow.setBounds({
     x,
-    y: y + yDelta,
+    y: newY,
     width: WIDGET_WIDTH,
     height: newHeight,
   });
+
+  // Update bottom anchor after resize
+  widgetBottomY = newY + newHeight;
 }
 
 export function setWidgetVisible(visible: boolean): void {

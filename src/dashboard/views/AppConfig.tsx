@@ -1,5 +1,16 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef, type CSSProperties } from 'react';
 import { api } from '../lib/api-client';
+
+// Keys that contain secrets — masked in display, shown as ******* unless editing
+const SENSITIVE_KEY_PATTERNS = [
+  'apikey', 'api_key', 'apitoken', 'api_token', 'secret', 'password',
+  'token', 'credential', 'private', 'key',
+];
+
+function isSensitiveKey(key: string): boolean {
+  const lower = key.toLowerCase().replace(/[-_.]/g, '');
+  return SENSITIVE_KEY_PATTERNS.some(p => lower.includes(p));
+}
 
 interface ConfigEntry {
   key: string;
@@ -11,6 +22,7 @@ interface ConfigEntry {
 export function AppConfig() {
   const [entries, setEntries] = useState<ConfigEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
 
@@ -19,10 +31,36 @@ export function AppConfig() {
   const [newValue, setNewValue] = useState('');
   const [showAdd, setShowAdd] = useState(false);
 
-  const fetchConfig = useCallback(async () => {
+  // Unmount guard: prevent setState after unmount
+  const mountedRef = useRef(true);
+  // Track active timeouts for cleanup
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      mountedRef.current = false;
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, []);
+
+  const showSaveStatus = useCallback((msg: string) => {
+    setSaveStatus(msg);
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      if (mountedRef.current) setSaveStatus(null);
+      saveTimerRef.current = null;
+    }, 3000);
+  }, []);
+
+  const fetchConfig = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
     try {
       const data = await api.config.getAll();
-      const configEntries: ConfigEntry[] = Object.entries(data.config).map(([key, value]) => ({
+      if (!mountedRef.current) return;
+
+      // Guard: data.config may be null/undefined if backend returns empty
+      const configObj = data?.config ?? {};
+      const configEntries: ConfigEntry[] = Object.entries(configObj).map(([key, value]) => ({
         key,
         value,
         editing: false,
@@ -31,9 +69,13 @@ export function AppConfig() {
       setEntries(configEntries.sort((a, b) => a.key.localeCompare(b.key)));
       setError(null);
     } catch (e) {
+      if (!mountedRef.current) return;
       setError(e instanceof Error ? e.message : 'Failed to fetch config');
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
@@ -77,19 +119,22 @@ export function AppConfig() {
       }
 
       await api.config.set(key, parsedValue);
-      setSaveStatus(`Saved "${key}"`);
-      setTimeout(() => setSaveStatus(null), 3000);
+      if (!mountedRef.current) return;
+
+      showSaveStatus(`Saved "${key}"`);
 
       setEntries(prev =>
         prev.map(e => e.key === key ? { ...e, value: parsedValue, editing: false } : e)
       );
     } catch (e) {
+      if (!mountedRef.current) return;
       setError(e instanceof Error ? e.message : 'Failed to save');
     }
   };
 
   const handleAdd = async () => {
     if (!newKey.trim()) return;
+    const trimmedKey = newKey.trim();
 
     try {
       let parsedValue: unknown;
@@ -99,14 +144,16 @@ export function AppConfig() {
         parsedValue = newValue;
       }
 
-      await api.config.set(newKey.trim(), parsedValue);
+      await api.config.set(trimmedKey, parsedValue);
+      if (!mountedRef.current) return;
+
       setNewKey('');
       setNewValue('');
       setShowAdd(false);
       fetchConfig();
-      setSaveStatus(`Added "${newKey.trim()}"`);
-      setTimeout(() => setSaveStatus(null), 3000);
+      showSaveStatus(`Added "${trimmedKey}"`);
     } catch (e) {
+      if (!mountedRef.current) return;
       setError(e instanceof Error ? e.message : 'Failed to add config');
     }
   };
@@ -119,7 +166,7 @@ export function AppConfig() {
           App Config
         </h1>
         <p className="ui-text" style={{ color: 'var(--text-secondary)', fontSize: '0.9375rem' }}>
-          {entries.length} configuration entries. Edit values in-place, changes take effect immediately.
+          {loading ? 'Loading...' : `${entries.length} configuration entries.`} Edit values in-place, changes take effect immediately.
         </p>
       </div>
 
@@ -132,8 +179,20 @@ export function AppConfig() {
           color: 'var(--text-inverse)',
           borderRadius: 'var(--radius-md)',
           fontSize: '0.875rem',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
         }}>
-          {error}
+          <span>{error}</span>
+          <button
+            onClick={() => setError(null)}
+            style={{
+              background: 'none', border: 'none', color: 'var(--text-inverse)',
+              cursor: 'pointer', fontSize: '1rem', lineHeight: 1, padding: '0 0.25rem',
+            }}
+          >
+            x
+          </button>
         </div>
       )}
       {saveStatus && (
@@ -150,9 +209,10 @@ export function AppConfig() {
       )}
 
       {/* Actions */}
-      <div style={{ marginBottom: '1.25rem', display: 'flex', gap: '0.75rem' }}>
+      <div style={{ marginBottom: '1.25rem', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
         <button
-          onClick={fetchConfig}
+          onClick={() => fetchConfig(true)}
+          disabled={refreshing}
           className="ui-text"
           style={{
             padding: '0.5rem 1rem',
@@ -161,10 +221,11 @@ export function AppConfig() {
             background: 'var(--bg-elevated)',
             color: 'var(--text-secondary)',
             fontSize: '0.8125rem',
-            cursor: 'pointer',
+            cursor: refreshing ? 'not-allowed' : 'pointer',
+            opacity: refreshing ? 0.6 : 1,
           }}
         >
-          Refresh
+          {refreshing ? 'Refreshing...' : 'Refresh'}
         </button>
 
         <button
@@ -253,7 +314,14 @@ export function AppConfig() {
 
       {/* Config entries */}
       {loading ? (
-        <div className="ui-text" style={{ color: 'var(--text-tertiary)', padding: '2rem 0' }}>Loading config...</div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '1rem 0' }}>
+          {[1, 2, 3, 4].map(i => (
+            <div key={i} className="prism-card" style={{ padding: '1rem 1.25rem', opacity: 0.5 }}>
+              <div style={{ height: '0.8rem', width: `${120 + i * 30}px`, background: 'var(--bg-tertiary)', borderRadius: '4px', marginBottom: '0.5rem' }} />
+              <div style={{ height: '0.8rem', width: `${200 + i * 20}px`, background: 'var(--bg-tertiary)', borderRadius: '4px' }} />
+            </div>
+          ))}
+        </div>
       ) : entries.length === 0 ? (
         <div className="ui-text" style={{ color: 'var(--text-tertiary)', padding: '2rem 0' }}>No configuration entries found.</div>
       ) : (
@@ -262,6 +330,7 @@ export function AppConfig() {
             <ConfigRow
               key={entry.key}
               entry={entry}
+              sensitive={isSensitiveKey(entry.key)}
               onEdit={() => handleEdit(entry.key)}
               onCancel={() => handleCancel(entry.key)}
               onSave={() => handleSave(entry.key)}
@@ -276,33 +345,67 @@ export function AppConfig() {
 
 // ── ConfigRow Component ─────────────────────────────────────────
 
+const toggleBtnStyle: CSSProperties = {
+  background: 'none',
+  border: '1px solid var(--border-default)',
+  borderRadius: 'var(--radius-sm)',
+  color: 'var(--text-tertiary)',
+  cursor: 'pointer',
+  padding: '0.25rem 0.5rem',
+  fontSize: '0.6875rem',
+  lineHeight: 1,
+  flexShrink: 0,
+};
+
 function ConfigRow({
   entry,
+  sensitive,
   onEdit,
   onCancel,
   onSave,
   onChange,
 }: {
   entry: ConfigEntry;
+  sensitive: boolean;
   onEdit: () => void;
   onCancel: () => void;
   onSave: () => void;
   onChange: (val: string) => void;
 }) {
-  const displayValue = typeof entry.value === 'string' ? entry.value : JSON.stringify(entry.value);
-  const isMultiline = displayValue.length > 80 || displayValue.includes('\n');
+  const [showSecret, setShowSecret] = useState(false);
+
+  const rawValue = typeof entry.value === 'string' ? entry.value : JSON.stringify(entry.value);
+  // Mask sensitive values when not editing — show only last 4 characters
+  const displayValue = sensitive && !entry.editing && !showSecret && rawValue.length > 0
+    ? `${'*'.repeat(Math.min(rawValue.length, 20))}${rawValue.length > 4 ? rawValue.slice(-4) : ''}`
+    : rawValue;
+  const isMultiline = rawValue.length > 80 || rawValue.includes('\n');
 
   return (
     <div className="prism-card" style={{ padding: '1rem 1.25rem' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem' }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="mono-text" style={{
-            fontSize: '0.8125rem',
-            fontWeight: 600,
-            color: 'var(--accent-primary)',
-            marginBottom: '0.375rem',
-          }}>
-            {entry.key}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.375rem' }}>
+            <span className="mono-text" style={{
+              fontSize: '0.8125rem',
+              fontWeight: 600,
+              color: 'var(--accent-primary)',
+            }}>
+              {entry.key}
+            </span>
+            {sensitive && (
+              <span className="mono-text" style={{
+                fontSize: '0.625rem',
+                color: 'var(--text-tertiary)',
+                background: 'var(--bg-tertiary)',
+                padding: '0.125rem 0.375rem',
+                borderRadius: 'var(--radius-sm)',
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+              }}>
+                sensitive
+              </span>
+            )}
           </div>
 
           {entry.editing ? (
@@ -326,22 +429,34 @@ function ConfigRow({
                   }}
                 />
               ) : (
-                <input
-                  type="text"
-                  value={entry.editValue}
-                  onChange={e => onChange(e.target.value)}
-                  className="mono-text"
-                  style={{
-                    width: '100%',
-                    padding: '0.5rem 0.75rem',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--accent-primary)',
-                    background: 'var(--bg-primary)',
-                    color: 'var(--text-primary)',
-                    fontSize: '0.8125rem',
-                    outline: 'none',
-                  }}
-                />
+                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                  <input
+                    type={sensitive && !showSecret ? 'password' : 'text'}
+                    value={entry.editValue}
+                    onChange={e => onChange(e.target.value)}
+                    className="mono-text"
+                    style={{
+                      flex: 1,
+                      padding: '0.5rem 0.75rem',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--accent-primary)',
+                      background: 'var(--bg-primary)',
+                      color: 'var(--text-primary)',
+                      fontSize: '0.8125rem',
+                      outline: 'none',
+                    }}
+                  />
+                  {sensitive && (
+                    <button
+                      type="button"
+                      onClick={() => setShowSecret(s => !s)}
+                      style={toggleBtnStyle}
+                      title={showSecret ? 'Hide value' : 'Show value'}
+                    >
+                      {showSecret ? 'Hide' : 'Show'}
+                    </button>
+                  )}
+                </div>
               )}
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <button
@@ -360,7 +475,7 @@ function ConfigRow({
                   Save
                 </button>
                 <button
-                  onClick={onCancel}
+                  onClick={() => { onCancel(); setShowSecret(false); }}
                   style={{
                     padding: '0.375rem 0.75rem',
                     borderRadius: 'var(--radius-sm)',
@@ -376,18 +491,31 @@ function ConfigRow({
               </div>
             </div>
           ) : (
-            <div
-              className="mono-text"
-              style={{
-                fontSize: '0.8125rem',
-                color: 'var(--text-secondary)',
-                whiteSpace: 'pre-wrap',
-                wordBreak: 'break-word',
-                maxHeight: '100px',
-                overflow: 'auto',
-              }}
-            >
-              {displayValue}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <div
+                className="mono-text"
+                style={{
+                  fontSize: '0.8125rem',
+                  color: 'var(--text-secondary)',
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                  maxHeight: '100px',
+                  overflow: 'auto',
+                  flex: 1,
+                }}
+              >
+                {displayValue}
+              </div>
+              {sensitive && rawValue.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowSecret(s => !s)}
+                  style={toggleBtnStyle}
+                  title={showSecret ? 'Hide value' : 'Show value'}
+                >
+                  {showSecret ? 'Hide' : 'Show'}
+                </button>
+              )}
             </div>
           )}
         </div>

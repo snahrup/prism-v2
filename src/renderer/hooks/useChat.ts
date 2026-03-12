@@ -1,38 +1,91 @@
 /**
  * useChat — Chat agent IPC, message management, streaming.
  *
- * v2 adapter: Uses window.prism.chat.stream() and window.prism.chat.onStream()
- * instead of legacy window.prism.chatAI / onOrchestratorStart/Delta/End.
+ * Messages are persisted in SQLite by the main process.
+ * Cross-window sync via chat:message-added broadcasts.
+ * Both the main window and widget share the same chat history.
  */
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import type { ChatMessage, ChatPayload } from '@shared/types';
-import { MAX_SUGGESTIONS } from '../lib/constants';
-import { stripDirectiveLines, isNoiseResponse } from '../lib/directives';
 import type { StreamCoordinator } from './useStreamCoordinator';
 
 interface UseChatOpts {
   pushError: (msg: string) => void;
   coordinator: StreamCoordinator;
-  addSuggestion: (text: string) => void;
-}
-
-function mkId(prefix = 'msg'): string {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
 export function useChat({
   pushError,
   coordinator,
-  addSuggestion,
 }: UseChatOpts) {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatResponses, setChatResponses] = useState<string[]>([]);
 
-  // v2: Subscribe to chat stream events
+  // Track message IDs we've already added (dedup across broadcast + local)
+  const knownIdsRef = useRef(new Set<string>());
+
+  // Load persisted chat history on mount
+  useEffect(() => {
+    window.prism.chat.getHistory().then((history: unknown[]) => {
+      if (history && history.length > 0) {
+        const msgs = history as ChatMessage[];
+        setChatMessages(msgs);
+        for (const m of msgs) {
+          knownIdsRef.current.add(m.id);
+        }
+        // Also populate chatResponses for legacy consumers
+        const responses: string[] = [];
+        for (const m of msgs) {
+          if (m.role === 'user') responses.push(`[YOU] ${m.content}`);
+          else if (m.role === 'assistant') responses.push(m.content);
+        }
+        setChatResponses(responses);
+      }
+    }).catch(() => {});
+  }, []);
+
+  // Subscribe to cross-window message sync
+  useEffect(() => {
+    const dispose = window.prism.chat.onMessageAdded((raw: unknown) => {
+      const msg = raw as ChatMessage;
+      if (!msg?.id) return;
+
+      // Dedup — skip if we already have this message
+      if (knownIdsRef.current.has(msg.id)) return;
+      knownIdsRef.current.add(msg.id);
+
+      setChatMessages((prev) => [...prev, msg]);
+
+      if (msg.role === 'user') {
+        setChatResponses((prev) => [...prev, `[YOU] ${msg.content}`]);
+      } else if (msg.role === 'assistant') {
+        setChatResponses((prev) => [...prev, msg.content]);
+      }
+    });
+
+    return dispose;
+  }, []);
+
+  // Subscribe to streaming events (for live display during generation)
   useEffect(() => {
     const disposers = [
-      window.prism.chat.onStream((delta: string) => {
-        coordinator.feedChatDelta(delta);
+      window.prism.chat.onStream((event: { type: string; data: string; toolName?: string }) => {
+        switch (event.type) {
+          case 'text-delta':
+            coordinator.feedChatDelta(event.data);
+            break;
+          case 'thinking-delta':
+            coordinator.feedThinkingDelta(event.data);
+            break;
+          case 'tool-use-start':
+            coordinator.setAgentStatus(`Using tool: ${event.toolName || event.data}`);
+            break;
+          case 'tool-use-end':
+            coordinator.setAgentStatus('');
+            break;
+          case 'complete':
+            break;
+        }
       }),
 
       window.prism.chat.onError((error: string) => {
@@ -45,39 +98,11 @@ export function useChat({
     return () => disposers.forEach((d) => d());
   }, [pushError, coordinator]);
 
-  // Chat handler
+  // Chat handler — sends to main process which persists + broadcasts
   const handleChat = useCallback(async (input: ChatPayload | string) => {
     const payload: ChatPayload = typeof input === 'string' ? { text: input } : input;
-    const question = payload.text;
 
-    // Add user message to chat
-    const entry = `[YOU] ${question}`;
-    setChatResponses((prev) => [...prev, entry]);
-
-    const userMsg: ChatMessage = {
-      id: mkId(),
-      role: 'user',
-      content: question,
-      timestamp: Date.now(),
-      images: payload.images?.map((img, i) => ({
-        id: `img-${Date.now()}-${i}`,
-        base64: img.base64,
-        mediaType: img.mediaType,
-        filename: img.filename,
-        sizeBytes: Math.ceil(img.base64.length * 0.75),
-      })),
-      files: payload.files?.map((f, i) => ({
-        id: `file-${Date.now()}-${i}`,
-        filename: f.filename,
-        content: f.content,
-        language: f.language,
-        sizeBytes: f.content.length,
-      })),
-      source: 'chat',
-    };
-    setChatMessages((prev) => [...prev, userMsg]);
-
-    // Immediate visual feedback
+    // Immediate visual feedback for streaming
     coordinator.claimStream('chat');
     coordinator.setIsChatStreaming(true);
     coordinator.setIsStreaming(true);
@@ -87,36 +112,19 @@ export function useChat({
     coordinator.resetAnalystAcc();
 
     try {
-      // v2: Use the streaming chat API
       const result = await window.prism.chat.stream(payload);
+
       coordinator.finishChat();
 
-      const fullText = typeof result === 'string' ? result : (result as { text?: string })?.text || '';
-      const cleanText = stripDirectiveLines(fullText);
-
-      if (!isNoiseResponse(cleanText)) {
-        addSuggestion(cleanText);
-        setChatResponses((prev) => [...prev, cleanText]);
-
-        const thinking = coordinator.captureAndClearThinking() || undefined;
-        const assistantMsg: ChatMessage = {
-          id: mkId(),
-          role: 'assistant',
-          content: cleanText,
-          timestamp: Date.now(),
-          thinking,
-          source: 'chat',
-        };
-        setChatMessages((prev) => [...prev, assistantMsg]);
-      } else {
-        coordinator.captureAndClearThinking();
-      }
+      // The main process persists and broadcasts messages.
+      // We don't need to add them locally — the onMessageAdded handler does it.
     } catch (err: unknown) {
       coordinator.finishChat();
       const msg = err instanceof Error ? err.message : 'Chat request failed';
+      console.error('[useChat] Chat error:', msg, err);
       pushError(msg);
     }
-  }, [coordinator, addSuggestion, pushError]);
+  }, [coordinator, pushError]);
 
   /** Wake-word handler: receives extracted question from useListening */
   const onWakeWord = useCallback((question: string) => {

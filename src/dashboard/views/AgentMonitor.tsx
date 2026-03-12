@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../lib/api-client';
 import type { SSEEvent } from '../lib/sse-client';
 import type { AgentHealth, AgentId } from '@shared/agent-types';
@@ -14,6 +14,8 @@ const AGENT_COLORS: Record<AgentId, string> = {
   vision: 'var(--agent-vision)',
 };
 
+const DEFAULT_AGENT_COLOR = 'var(--text-tertiary)';
+
 const AGENT_LABELS: Record<AgentId, string> = {
   chat: 'Chat Agent',
   listener: 'Listener Agent',
@@ -27,21 +29,39 @@ interface Props {
   sseEvents: SSEEvent[];
 }
 
+// Monotonically increasing counter for stable SSE event keys
+let sseKeyCounter = 0;
+
 export function AgentMonitor({ sseEvents }: Props) {
   const [agents, setAgents] = useState<AgentHealth[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [restarting, setRestarting] = useState<string | null>(null);
 
+  // Guard against state updates after unmount
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  // Track restart timeout for cleanup
+  const restartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Debounce timer for SSE-triggered refreshes
+  const sseDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const fetchAgents = useCallback(async () => {
     try {
       const data = await api.agents.list();
+      if (!mountedRef.current) return;
       setAgents(data.agents);
       setError(null);
     } catch (e) {
+      if (!mountedRef.current) return;
       setError(e instanceof Error ? e.message : 'Failed to fetch agents');
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, []);
 
@@ -52,11 +72,20 @@ export function AgentMonitor({ sseEvents }: Props) {
     return () => clearInterval(interval);
   }, [fetchAgents]);
 
-  // Refresh on SSE health events
+  // Refresh on SSE health events (debounced to prevent fetch storms)
+  const prevSSELengthRef = useRef(sseEvents.length);
   useEffect(() => {
-    if (sseEvents.length > 0) {
-      fetchAgents();
+    if (sseEvents.length > 0 && sseEvents.length !== prevSSELengthRef.current) {
+      prevSSELengthRef.current = sseEvents.length;
+      // Debounce: wait 500ms after last SSE event before fetching
+      if (sseDebounceRef.current) clearTimeout(sseDebounceRef.current);
+      sseDebounceRef.current = setTimeout(() => {
+        if (mountedRef.current) fetchAgents();
+      }, 500);
     }
+    return () => {
+      if (sseDebounceRef.current) clearTimeout(sseDebounceRef.current);
+    };
   }, [sseEvents.length, fetchAgents]);
 
   const handleRestart = async (agentId: AgentId) => {
@@ -64,13 +93,23 @@ export function AgentMonitor({ sseEvents }: Props) {
     try {
       await api.agents.restart(agentId);
       // Refresh after a brief delay to let the agent restart
-      setTimeout(fetchAgents, 2000);
+      restartTimerRef.current = setTimeout(() => {
+        if (mountedRef.current) fetchAgents();
+      }, 2000);
     } catch (e) {
+      if (!mountedRef.current) return;
       setError(`Restart failed: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
-      setRestarting(null);
+      if (mountedRef.current) setRestarting(null);
     }
   };
+
+  // Cleanup restart timer on unmount
+  useEffect(() => {
+    return () => {
+      if (restartTimerRef.current) clearTimeout(restartTimerRef.current);
+    };
+  }, []);
 
   if (loading) {
     return (
@@ -140,10 +179,15 @@ export function AgentMonitor({ sseEvents }: Props) {
           </h2>
           <div className="prism-card" style={{ padding: '1rem' }}>
             {sseEvents.slice(0, 10).map((event, i) => {
-              const data = event.data as Record<string, unknown>;
+              const data = (event.data != null && typeof event.data === 'object')
+                ? event.data as Record<string, unknown>
+                : {} as Record<string, unknown>;
+              const agentId = data.agentId as AgentId | undefined;
+              const dotColor = (agentId && AGENT_COLORS[agentId]) ?? DEFAULT_AGENT_COLOR;
+              const eventKey = `sse-${event.timestamp ?? 0}-${i}-${sseKeyCounter++}`;
               return (
                 <div
-                  key={i}
+                  key={eventKey}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -154,13 +198,13 @@ export function AgentMonitor({ sseEvents }: Props) {
                 >
                   <span
                     className="agent-dot active"
-                    style={{ background: AGENT_COLORS[(data.agentId as AgentId) ?? 'chat'] }}
+                    style={{ background: dotColor }}
                   />
                   <span className="mono-text" style={{ color: 'var(--text-tertiary)', fontSize: '0.75rem', minWidth: '5rem' }}>
                     {formatTimestamp(event.timestamp ?? Date.now())}
                   </span>
                   <span className="mono-text" style={{ color: 'var(--text-secondary)' }}>
-                    {String(data.agentId ?? '')}
+                    {String(agentId ?? '')}
                   </span>
                   <span className="ui-text" style={{ color: 'var(--text-primary)', fontSize: '0.875rem' }}>
                     {String(data.summary ?? data.type ?? '')}
@@ -186,24 +230,31 @@ function AgentCard({
   onRestart: (id: AgentId) => void;
   isRestarting: boolean;
 }) {
-  const color = AGENT_COLORS[agent.agentId];
+  const color = AGENT_COLORS[agent.agentId] ?? DEFAULT_AGENT_COLOR;
   const statusClass =
     agent.status === 'healthy' ? 'healthy' :
     agent.status === 'degraded' ? 'degraded' :
-    agent.status === 'unhealthy' ? 'unhealthy' : 'stopped';
+    agent.status === 'unhealthy' ? 'unhealthy' :
+    agent.status === 'starting' ? 'starting' : 'stopped';
 
   const circuitLabel =
     agent.circuitState === 'closed' ? 'Closed (OK)' :
     agent.circuitState === 'open' ? 'OPEN (tripped)' :
-    'Half-Open (probing)';
+    agent.circuitState === 'half-open' ? 'Half-Open (probing)' :
+    String(agent.circuitState ?? 'unknown');
 
   const circuitColor =
     agent.circuitState === 'closed' ? 'var(--accent-success)' :
     agent.circuitState === 'open' ? 'var(--accent-error)' :
     'var(--accent-warning)';
 
-  const successRate = agent.queriesTotal > 0
-    ? ((1 - agent.queriesFailed / agent.queriesTotal) * 100).toFixed(1)
+  const queriesTotal = agent.queriesTotal ?? 0;
+  const queriesFailed = agent.queriesFailed ?? 0;
+  const avgResponseMs = agent.avgResponseMs ?? 0;
+  const errorCount = agent.errorCount ?? 0;
+
+  const successRate = queriesTotal > 0
+    ? ((1 - queriesFailed / queriesTotal) * 100).toFixed(1)
     : '100.0';
 
   return (
@@ -253,12 +304,12 @@ function AgentCard({
         }}>
           <StatCell label="Status" value={agent.status} color={color} />
           <StatCell label="Circuit" value={circuitLabel} color={circuitColor} />
-          <StatCell label="Queries" value={String(agent.queriesTotal)} />
+          <StatCell label="Queries" value={String(queriesTotal)} />
           <StatCell label="Success Rate" value={`${successRate}%`} color={parseFloat(successRate) >= 95 ? 'var(--accent-success)' : 'var(--accent-warning)'} />
-          <StatCell label="Avg Response" value={`${agent.avgResponseMs.toFixed(0)}ms`} />
-          <StatCell label="Uptime" value={formatDuration(agent.uptime)} />
-          <StatCell label="Errors" value={String(agent.errorCount)} color={agent.errorCount > 0 ? 'var(--accent-error)' : undefined} />
-          <StatCell label="Last Activity" value={agent.lastActivity ? formatTimestamp(agent.lastActivity) : 'never'} />
+          <StatCell label="Avg Response" value={`${avgResponseMs.toFixed(0)}ms`} />
+          <StatCell label="Uptime" value={formatDuration(agent.uptime ?? 0)} />
+          <StatCell label="Errors" value={String(errorCount)} color={errorCount > 0 ? 'var(--accent-error)' : undefined} />
+          <StatCell label="Last Activity" value={agent.lastActivity > 0 ? formatTimestamp(agent.lastActivity) : 'never'} />
         </div>
       </div>
     </div>

@@ -9,3 +9,20 @@ release/
 .prism-data/
 .DS_Store
 Thumbs.db
+
+# OpenMemory - IDE/Assistant specific rules
+.windsurf\rules\openmemory.md
+CLAUDE.md
+
+# Auto Claude data directory
+.auto-claude/
+
+# Praxis generated files
+.auto-claude-security.json
+.auto-claude-status
+.claude_settings.json
+.worktrees/
+.security-key
+logs/security/
+.windsurf\rules\openmemory.md
+CLAUDE.md

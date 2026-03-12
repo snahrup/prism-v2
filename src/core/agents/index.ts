@@ -18,6 +18,7 @@ export { AgentSupervisor } from './runtime';
 
 import type { BaseAgentDeps } from './base-agent';
 import type { DirectiveRegistry } from '../directives/registry';
+import type { PersistentStore } from '../storage/persistent-store';
 import type { ScreenshotService, OCRService } from './vision-agent';
 
 import { ChatAgent } from './chat-agent';
@@ -71,6 +72,7 @@ export function createAllAgents(
     captureIntervalMs?: number;
     significanceThreshold?: number;
   },
+  persistentStore?: PersistentStore,
 ): AgentTeam {
   const { directiveRegistry, contextBudget: _sharedBudget, ...sharedDeps } = deps;
 
@@ -85,7 +87,7 @@ export function createAllAgents(
 
   const chat = new ChatAgent(agentDeps('chat'), directiveRegistry);
   const listener = new ListenerAgent(agentDeps('listener'), directiveRegistry);
-  const memory = new MemoryAgent(agentDeps('memory'));
+  const memory = new MemoryAgent(agentDeps('memory'), persistentStore);
   const summary = new SummaryAgent(agentDeps('summary'));
   const task = new TaskAgent(agentDeps('task'));
   const vision = new VisionAgent(agentDeps('vision'), visionOptions);

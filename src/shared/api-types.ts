@@ -81,6 +81,7 @@ export interface SessionRegisterRequest {
 
 export interface SessionListResponse {
   sessions: SessionRegistration[];
+  total: number;
 }
 
 export interface CrossSessionMessageRequest {
@@ -99,6 +100,7 @@ export interface UnreadMessagesResponse {
 export interface ToolInfo {
   name: string;
   description: string;
+  category: string;
   enabled: boolean;
   healthy: boolean;
   permissions: string[];

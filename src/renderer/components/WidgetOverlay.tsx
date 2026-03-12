@@ -1,3 +1,5 @@
+// DEPRECATED: This component is not imported anywhere. Superseded by FloatingChatWidget. Safe to delete.
+
 /**
  * WidgetOverlay -- Liquid glass floating widget for Electron acrylic mode.
  *
@@ -10,7 +12,7 @@
  */
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import type { AssistantMode } from '../../shared/types';
+import type { AssistantMode, ActionCard } from '../../shared/types';
 
 // ── Types ──────────────────────────────────────────────────────
 
@@ -22,16 +24,8 @@ interface ChatMessage {
   thinking?: string;
 }
 
-interface ActionCard {
-  id: string;
-  type: string;
-  title: string;
-  description: string;
-  risk: string;
-  payload: any;
-  timestamp: number;
-  status: 'pending' | 'approved' | 'rejected';
-}
+/** Maximum number of messages to keep in state to prevent unbounded memory growth. */
+const MAX_MESSAGES = 200;
 
 interface WidgetOverlayProps {
   suggestions: string[];
@@ -42,7 +36,7 @@ interface WidgetOverlayProps {
   isListening: boolean;
   deepgramStatus: string;
   isPinned: boolean;
-  mode: string;
+  mode: AssistantMode;
   startTime: number;
   onChat: (payload: any) => void;
   onTogglePin: () => void;
@@ -223,6 +217,13 @@ export default function WidgetOverlay({
   const [elapsed, setElapsed] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  // Guard against state updates after unmount
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
   // Elapsed timer
   useEffect(() => {
     if (!isListening || !startTime) return;
@@ -239,6 +240,7 @@ export default function WidgetOverlay({
 
   // Build chat messages from suggestions
   useEffect(() => {
+    if (!mountedRef.current) return;
     const msgs: ChatMessage[] = suggestions.map((text, i) => {
       const isUser = text.startsWith('[YOU] ');
       return {
@@ -248,7 +250,7 @@ export default function WidgetOverlay({
         timestamp: Date.now() - (suggestions.length - i) * 1000,
       };
     });
-    setChatMessages(msgs);
+    setChatMessages(msgs.slice(-MAX_MESSAGES));
   }, [suggestions]);
 
   // Auto-scroll
@@ -257,11 +259,15 @@ export default function WidgetOverlay({
   }, [chatMessages, currentStreaming, collapsed]);
 
   const handleChat = useCallback((text: string) => {
-    setChatMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: 'user', content: text, timestamp: Date.now() }]);
+    if (!mountedRef.current) return;
+    setChatMessages((prev) => {
+      const next = [...prev, { id: `u-${Date.now()}`, role: 'user' as const, content: text, timestamp: Date.now() }];
+      return next.length > MAX_MESSAGES ? next.slice(next.length - MAX_MESSAGES) : next;
+    });
     onChat({ text, images: [] });
   }, [onChat]);
 
-  const pendingActions = actionCards?.filter((c) => c.status === 'pending') || [];
+  const pendingActions = actionCards?.filter((c) => c.status === 'pending-approval') || [];
 
   return (
     <div className="flex flex-col items-center w-full" style={{ WebkitAppRegion: 'drag' } as any}>
@@ -396,7 +402,7 @@ export default function WidgetOverlay({
                 {pendingActions.map((card) => (
                   <div key={card.id} className="widget-bubble" style={{ padding: '0.5rem 0.625rem' }}>
                     <div className="flex items-center gap-1.5" style={{ marginBottom: '0.25rem' }}>
-                      <span style={{ fontSize: '10px', color: card.risk === 'high' ? '#e94560' : '#ffc107', fontWeight: 600, textTransform: 'uppercase' }}>{card.risk}</span>
+                      <span style={{ fontSize: '10px', color: card.riskLevel === 'high' || card.riskLevel === 'critical' ? '#e94560' : '#ffc107', fontWeight: 600, textTransform: 'uppercase' }}>{card.riskLevel}</span>
                       <span style={{ fontSize: '10px', color: 'rgba(255,255,255,0.3)' }}>{card.type}</span>
                     </div>
                     <p style={{ fontSize: '12px', color: 'rgba(255,255,255,0.9)', fontWeight: 500 }}>{card.title}</p>

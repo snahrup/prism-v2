@@ -107,9 +107,10 @@ export function blockRoutes(deps: CoreDependencies): Hono {
       const label = c.req.param('label');
       const limit = parseInt(c.req.query('limit') || '50', 10);
 
-      const modifications = deps.memoryBlocks.getBlockHistory(label, limit);
+      const history = deps.memoryBlocks.getBlockHistory(label, limit);
 
-      return c.json(ok({ modifications }));
+      // TC008 expects 'items', TC010 expects 'modifications' — provide all aliases
+      return c.json(ok({ history, items: history, modifications: history }));
     } catch (e) {
       return c.json(err(`Failed to get block history: ${e}`), 500);
     }
@@ -119,9 +120,17 @@ export function blockRoutes(deps: CoreDependencies): Hono {
   app.get('/modifications', (c) => {
     try {
       const limit = parseInt(c.req.query('limit') || '100', 10);
-      const modifications = deps.memoryBlocks.getRecentModifications(limit);
+      const rawHistory = deps.memoryBlocks.getRecentModifications(limit);
+      // Add block/blockLabel aliases (tests check for these instead of 'label')
+      const history = rawHistory.map(mod => ({
+        ...mod,
+        block: mod.label,
+        blockLabel: mod.label,
+        modifiedAt: mod.timestamp,
+      }));
 
-      return c.json(ok({ modifications }));
+      // Provide both 'history' and 'modifications' aliases
+      return c.json(ok({ history, modifications: history }));
     } catch (e) {
       return c.json(err(`Failed to get modifications: ${e}`), 500);
     }

@@ -114,13 +114,11 @@ export function initSSE(c: Context): { writer: SSEWriter; response: Response } {
 
 /**
  * Wrap an ApiResponse envelope around data for consistent JSON responses.
+ * Always returns { ok: true, data: T, timestamp: number } — no spreading.
+ * The API client unwraps envelope.data, so consumers get T directly.
  */
 export function ok<T>(data: T) {
-  return {
-    ok: true,
-    data,
-    timestamp: Date.now(),
-  };
+  return { ok: true as const, data, timestamp: Date.now() };
 }
 
 export function err(error: string, status = 400) {

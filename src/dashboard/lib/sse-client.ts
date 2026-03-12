@@ -20,7 +20,7 @@ export interface SSEEvent {
 
 export type SSEEventHandler = (event: SSEEvent) => void;
 
-const SSE_URL = 'http://localhost:3788/api/stream/events';
+const SSE_URL = '/prism-api/api/stream/events';
 
 /**
  * Subscribe to the unified Prism event stream.
@@ -30,11 +30,12 @@ export function subscribeToEvents(
   onEvent: SSEEventHandler,
   onError?: (error: Event) => void,
   onOpen?: () => void,
+  filterTypes?: SSEEventType[],
 ): () => void {
   const source = new EventSource(SSE_URL);
 
-  // The server sends named events — listen for each type
-  const eventTypes: SSEEventType[] = [
+  // All possible event types
+  const allEventTypes: SSEEventType[] = [
     'agent:health',
     'message:new',
     'memory:update',
@@ -44,6 +45,9 @@ export function subscribeToEvents(
     'observation',
     'connected',
   ];
+
+  // Listen for specified types, or all types by default
+  const eventTypes = filterTypes && filterTypes.length > 0 ? filterTypes : allEventTypes;
 
   for (const type of eventTypes) {
     source.addEventListener(type, (e: MessageEvent) => {
@@ -98,6 +102,13 @@ export function createReconnectingSSE(
 
   function connect() {
     if (stopped) return;
+
+    // Close previous EventSource before creating a new one to prevent
+    // duplicate connections and duplicate event handlers
+    if (unsubscribe) {
+      unsubscribe();
+      unsubscribe = null;
+    }
 
     unsubscribe = subscribeToEvents(
       (event) => {

@@ -6,8 +6,9 @@ import {
   INTERNAL_AGENTS,
 } from '../components/ConstellationGraph';
 import type { ConstellationNode } from '../components/ConstellationGraph';
-import type { AgentId, AgentStatus, ObservationEntry } from '@shared/agent-types';
-import { colors, typography, radii, spacing } from '@shared/design-system';
+import type { AgentId, ObservationEntry } from '@shared/agent-types';
+import { createReconnectingSSE } from '../lib/sse-client';
+import { colors, typography, radii } from '@shared/design-system';
 
 // ── Styles (inline — no external CSS dependency) ─────────────
 
@@ -62,14 +63,14 @@ const styles = {
     color: colors.accent.primary,
   } as React.CSSProperties,
 
-  connectionDot: {
+  connectionDot: (connected: boolean) => ({
     width: 7,
     height: 7,
     borderRadius: '50%',
-    background: colors.accent.success,
-    boxShadow: `0 0 6px ${colors.accent.success}`,
-    animation: 'constellationPulse 2s ease-in-out infinite',
-  } as React.CSSProperties,
+    background: connected ? colors.accent.success : colors.accent.error,
+    boxShadow: `0 0 6px ${connected ? colors.accent.success : colors.accent.error}`,
+    animation: connected ? 'constellationPulse 2s ease-in-out infinite' : 'none',
+  } as React.CSSProperties),
 
   connectionLabel: {
     fontSize: typography.sizes.xs,
@@ -332,17 +333,6 @@ const styles = {
     fontSize: typography.sizes.xs,
   } as React.CSSProperties,
 
-  emptyState: {
-    display: 'flex',
-    flexDirection: 'column' as const,
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: '100%',
-    color: colors.text.tertiary,
-    textAlign: 'center' as const,
-    gap: '8px',
-    padding: '24px',
-  } as React.CSSProperties,
 } as const;
 
 // ── Helper ───────────────────────────────────────────────────
@@ -364,57 +354,57 @@ export const ConstellationView: React.FC = () => {
   const [sseConnected, setSseConnected] = useState(false);
   const observationsRef = useRef<ObservationEntry[]>([]);
 
-  // Track SSE connection state
+  // Track SSE connection state using the shared reconnecting SSE client.
+  // The ConstellationGraph component has its own SSE connection for driving
+  // canvas animations. This one collects observation entries for the details panel.
   useEffect(() => {
-    const es = new EventSource('http://localhost:3788/api/stream/events');
+    let isMounted = true;
 
-    es.addEventListener('connected', () => {
-      setSseConnected(true);
-    });
+    const sse = createReconnectingSSE(
+      (event) => {
+        if (!isMounted) return;
+        const payload = (typeof event.data === 'object' && event.data !== null)
+          ? (event.data as Record<string, unknown>)
+          : {};
 
-    es.onerror = () => {
-      setSseConnected(false);
-    };
-
-    // Collect observations for the details panel
-    const handleEvent = (e: MessageEvent) => {
-      try {
-        const data = JSON.parse(e.data);
-        const payload = data.data ?? data;
+        // Collect observations for the details panel
         if (payload.agentId && payload.observationId) {
           const entry: ObservationEntry = {
-            id: payload.observationId,
-            timestamp: data.timestamp || Date.now(),
-            agentId: payload.agentId,
-            type: payload.type || 'agent-decision',
-            summary: payload.summary || '',
-            detail: payload.detail || '',
-            reasoning: payload.reasoning,
+            id: payload.observationId as string,
+            timestamp: (event.timestamp || Date.now()) as number,
+            agentId: payload.agentId as AgentId,
+            type: (payload.type as ObservationEntry['type']) || 'agent-decision',
+            summary: (payload.summary as string) || '',
+            detail: (payload.detail as string) || '',
+            reasoning: payload.reasoning as string | undefined,
           };
 
           observationsRef.current = [entry, ...observationsRef.current].slice(0, 100);
           setRecentObservations([...observationsRef.current]);
         }
-      } catch { /* ignore */ }
-    };
 
-    // Listen to all event types that carry observation data
-    ['memory:update', 'agent:health', 'suggestion:new', 'tool:activity', 'observation'].forEach(type => {
-      es.addEventListener(type, handleEvent);
-    });
+        // NOTE: session:registered events are not currently emitted by the
+        // SSE event stream (events.ts). Node count tracking for external
+        // sessions would require backend support. See AUDIT file.
+      },
+      (connected) => {
+        if (isMounted) setSseConnected(connected);
+      },
+    );
 
-    es.addEventListener('session:registered', () => {
-      setNodeCount(prev => prev + 1);
-    });
+    sse.start();
 
     return () => {
-      es.close();
+      isMounted = false;
+      sse.stop();
     };
   }, []);
 
-  // Handle node click
+  // Handle node click — always create a shallow copy so React detects changes
+  // in mutable node properties (e.g., status updated by the graph's SSE handler).
+  // Clicking the same node again deselects it.
   const handleNodeClick = useCallback((node: ConstellationNode) => {
-    setSelectedNode(prev => prev?.id === node.id ? null : node);
+    setSelectedNode(prev => prev?.id === node.id ? null : { ...node });
   }, []);
 
   // Filter observations for selected node
@@ -441,7 +431,7 @@ export const ConstellationView: React.FC = () => {
             <span style={styles.badge}>{nodeCount} nodes</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div style={styles.connectionDot} />
+            <div style={styles.connectionDot(sseConnected)} />
             <span style={styles.connectionLabel}>
               {sseConnected ? 'Live' : 'Connecting...'}
             </span>
@@ -632,30 +622,7 @@ export const ConstellationView: React.FC = () => {
           </div>
         )}
 
-        {/* Empty state when no node selected but panel would be visible */}
-        {!selectedNode && (
-          <div style={{ ...styles.detailsInner, ...styles.emptyState }}>
-            <div style={{
-              width: 40,
-              height: 40,
-              borderRadius: '50%',
-              border: `2px dashed ${colors.border.darkDefault}`,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: colors.text.tertiary,
-              fontSize: '16px',
-            }}>
-              ?
-            </div>
-            <div style={{ fontSize: typography.sizes.sm, fontWeight: typography.weights.medium as any }}>
-              Click a node to inspect
-            </div>
-            <div style={{ fontSize: typography.sizes.xs, maxWidth: 200 }}>
-              View agent health, recent observations, and connection details
-            </div>
-          </div>
-        )}
+        {/* Empty state — only rendered inside open panel (dead code when panel width is 0) */}
       </div>
     </div>
   );

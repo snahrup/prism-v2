@@ -31,17 +31,69 @@ import { useActions } from './hooks/useActions';
 import { useBoot } from './hooks/useBoot';
 import { useMeeting } from './hooks/useMeeting';
 import { usePrismContext } from './hooks/usePrismContext';
+import { useSubprocesses } from './hooks/useSubprocesses';
+import SubprocessPanel from './components/SubprocessPanel';
+import LiquidGlassWidget from './components/FloatingChatWidget';
 
 import './globals.css';
 
+// Check window mode from URL query params (set by main process)
+const WIDGET_MODE = new URLSearchParams(window.location.search).get('mode') === 'chat-widget';
+
+/** Expandable streaming thinking block for the main chat panel */
+function StreamingThinkingBlock({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div style={{ padding: '0 var(--space-xs)' }}>
+      <button
+        onClick={() => setExpanded(p => !p)}
+        className="ui-text"
+        style={{
+          display: 'flex', alignItems: 'center', gap: '0.25rem',
+          fontSize: '0.625rem', color: 'var(--text-tertiary)',
+          background: 'transparent', border: 'none', cursor: 'pointer',
+          padding: '0.125rem 0',
+        }}
+      >
+        <span style={{
+          display: 'inline-block', transition: 'transform 0.15s',
+          transform: expanded ? 'rotate(90deg)' : 'rotate(0deg)',
+          fontSize: '0.5rem',
+        }}>&#9654;</span>
+        <span style={{ animation: 'pulse 2s infinite' }}>Reasoning...</span>
+        <span style={{ opacity: 0.5, marginLeft: '0.25rem' }}>
+          ({Math.round(text.length / 4)} tokens)
+        </span>
+      </button>
+      {expanded && (
+        <div className="mono-text" style={{
+          fontSize: '0.625rem', color: 'var(--text-tertiary)',
+          maxHeight: '10rem', overflowY: 'auto', whiteSpace: 'pre-wrap',
+          lineHeight: 1.6, padding: '0.375rem 0.5rem', marginTop: '0.25rem',
+          borderRadius: 'var(--radius-sm)', background: 'var(--bg-tertiary)',
+          border: '1px solid var(--border-subtle)',
+        }}>
+          {text}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
+  // ── Widget mode — render standalone floating widget ──
+  if (WIDGET_MODE) {
+    return <LiquidGlassWidget />;
+  }
+
   // ── View state ──
-  const [view, setView] = useState<AppView>('listening');
+  const [view, setView] = useState<AppView>('cortex');
   const viewRef = useRef(view);
   useEffect(() => { viewRef.current = view; }, [view]);
 
   // ── Chat panel state ──
-  const [chatPanelOpen, setChatPanelOpen] = useState(false);
+  const [chatPanelOpen, setChatPanelOpen] = useState(true);
+  const [subprocessPanelOpen, setSubprocessPanelOpen] = useState(false);
 
   // ── Hooks ──
   const { errors, pushError, dismissError } = useErrors();
@@ -64,7 +116,6 @@ export default function App() {
   const chat = useChat({
     pushError,
     coordinator,
-    addSuggestion: analyst.addSuggestion,
   });
 
   // Wire wake word handler
@@ -83,6 +134,14 @@ export default function App() {
   });
 
   const prismContext = usePrismContext();
+  const subprocesses = useSubprocesses();
+
+  // Auto-open subprocess panel when a new subprocess spawns
+  useEffect(() => {
+    if (subprocesses.hasActive && !subprocessPanelOpen) {
+      setSubprocessPanelOpen(true);
+    }
+  }, [subprocesses.hasActive]);
 
   // Session ID tracker
   const [sessionId, setSessionId] = useState('');
@@ -133,6 +192,14 @@ export default function App() {
     setView('digest');
     digest.generateDigest();
   }, [listening.pauseListening, digest.generateDigest]);
+
+  const handleToggleListening = useCallback(() => {
+    if (listening.isListening) {
+      listening.pauseListening();
+    } else {
+      listening.resumeListening();
+    }
+  }, [listening.isListening, listening.pauseListening, listening.resumeListening]);
 
   const handleChatSubmit = useCallback((payload: ChatPayload) => {
     chat.handleChat(payload);
@@ -196,8 +263,15 @@ export default function App() {
   return (
     <PrismProvider value={ctxValue}>
       <div style={{
-        display: 'flex', height: '100vh', overflow: 'hidden',
+        width: '100vw', height: '100vh', padding: '4px',
+        background: 'transparent', boxSizing: 'border-box',
+      }}>
+      <div className="prism-grid-bg" style={{
+        display: 'flex', width: '100%', height: '100%', overflow: 'hidden',
         background: 'var(--bg-primary)', color: 'var(--text-primary)',
+        borderRadius: '10px',
+        border: '1px solid rgba(0, 0, 0, 0.12)',
+        boxShadow: '0 0 0 1px rgba(0,0,0,0.06), 0 2px 8px rgba(0,0,0,0.10), 0 4px 20px rgba(0,0,0,0.06)',
       }}>
         {/* Sidebar */}
         {!windowMode.widgetMode && !windowMode.barMode && (
@@ -206,9 +280,64 @@ export default function App() {
 
         {/* Content area */}
         <main style={{
-          flex: 1, overflow: 'auto', position: 'relative',
+          flex: 1, display: 'flex', flexDirection: 'column',
+          overflow: 'hidden', position: 'relative',
           minWidth: 0,
         }}>
+          {/* Drag region — transparent, grid shows through */}
+          <div style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'flex-end',
+            height: '2rem', flexShrink: 0,
+            WebkitAppRegion: 'drag',
+          } as React.CSSProperties}>
+            {/* Window controls — discrete gray dots, minimal footprint */}
+            <div style={{
+              display: 'flex', alignItems: 'center', gap: '0.375rem',
+              padding: '0 0.75rem',
+              WebkitAppRegion: 'no-drag',
+            } as React.CSSProperties}>
+              <button
+                onClick={() => window.prism.window.minimize()}
+                style={{
+                  width: '0.75rem', height: '0.75rem', borderRadius: '50%',
+                  border: '1px solid var(--border-subtle)', background: 'transparent',
+                  cursor: 'pointer', padding: 0, display: 'flex',
+                  alignItems: 'center', justifyContent: 'center',
+                  opacity: 0.4, transition: 'opacity 150ms, background 150ms',
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.opacity = '0.8'; e.currentTarget.style.background = 'var(--text-tertiary)'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.opacity = '0.4'; e.currentTarget.style.background = 'transparent'; }}
+                title="Minimize"
+              />
+              <button
+                onClick={() => window.prism.window.maximize()}
+                style={{
+                  width: '0.75rem', height: '0.75rem', borderRadius: '50%',
+                  border: '1px solid var(--border-subtle)', background: 'transparent',
+                  cursor: 'pointer', padding: 0, display: 'flex',
+                  alignItems: 'center', justifyContent: 'center',
+                  opacity: 0.4, transition: 'opacity 150ms, background 150ms',
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.opacity = '0.8'; e.currentTarget.style.background = 'var(--text-tertiary)'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.opacity = '0.4'; e.currentTarget.style.background = 'transparent'; }}
+                title="Maximize"
+              />
+              <button
+                onClick={() => window.prism.window.close()}
+                style={{
+                  width: '0.75rem', height: '0.75rem', borderRadius: '50%',
+                  border: '1px solid var(--border-subtle)', background: 'transparent',
+                  cursor: 'pointer', padding: 0, display: 'flex',
+                  alignItems: 'center', justifyContent: 'center',
+                  opacity: 0.4, transition: 'opacity 150ms, background 150ms',
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.opacity = '0.8'; e.currentTarget.style.background = '#c42b1c'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.opacity = '0.4'; e.currentTarget.style.background = 'transparent'; }}
+                title="Close"
+              />
+            </div>
+          </div>
+
           <ViewRouter
             view={view}
             setView={setView}
@@ -218,7 +347,6 @@ export default function App() {
             isStreaming={coordinator.isStreaming}
             thinkingText={coordinator.thinkingText}
             agentStatus={coordinator.agentStatus}
-            chatResponses={chat.chatResponses}
             chatMessages={chat.chatMessages}
             chatStreaming={coordinator.chatStreaming}
             isChatStreaming={coordinator.isChatStreaming}
@@ -230,39 +358,93 @@ export default function App() {
             handleChat={chat.handleChat}
             activeWindow={listening.activeWindow}
             wordCount={listening.getWordCount()}
+            onToggleListening={handleToggleListening}
             digestText={digest.digestText}
             isDigesting={digest.isDigesting}
             digestPipeline={digest.digestPipeline}
             onDigestBack={handleDigestBack}
             handleSettingsSaved={handleSettingsSaved}
+            meetingPhase={meeting.meetingPhase}
+            meetingPrep={meeting.meetingPrep}
+            meetingDebrief={meeting.meetingDebrief}
+            meetingInfo={meeting.meetingInfo}
+            meetingStartedAt={meeting.meetingStartedAt}
+            coachingCards={meeting.coachingCards}
+            onDismissCoachingCard={meeting.dismissCoachingCard}
+            onStartMeeting={meeting.handleStartMeeting}
+            onEndMeeting={meeting.handleEndMeeting}
+            onClearMeeting={meeting.handleClearMeeting}
             errors={errors}
             dismissError={dismissError}
           />
 
-          {/* Chat panel toggle FAB */}
-          {view !== 'listening' && view !== 'settings' && (
-            <button
-              onClick={() => setChatPanelOpen((prev) => !prev)}
-              title="Toggle chat panel"
-              style={{
-                position: 'fixed', bottom: '1.5rem', right: chatPanelOpen ? '24rem' : '1.5rem',
-                width: '3rem', height: '3rem', borderRadius: '50%',
-                background: 'var(--accent-primary)', color: 'white',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: '1.125rem', fontWeight: 600,
-                border: 'none', cursor: 'pointer',
-                boxShadow: 'var(--shadow-lg)',
-                transition: 'right var(--duration-normal) var(--ease-default)',
-                zIndex: 40,
-              }}
-            >
-              {chatPanelOpen ? '\u{2715}' : '\u{1F4AC}'}
-            </button>
+          {/* Panel toggle FABs — always visible */}
+          {view !== 'settings' && (
+            <div style={{
+              position: 'fixed', bottom: '1.5rem',
+              right: (chatPanelOpen || subprocessPanelOpen) ? '24rem' : '1.5rem',
+              display: 'flex', flexDirection: 'column', gap: '0.75rem',
+              transition: 'right var(--duration-normal) var(--ease-default)',
+              zIndex: 40,
+            }}>
+              {/* Subprocess panel toggle */}
+              {subprocesses.subprocesses.length > 0 && (
+                <button
+                  onClick={() => { setSubprocessPanelOpen(p => !p); if (!subprocessPanelOpen) setChatPanelOpen(false); }}
+                  title="Toggle subprocess sessions"
+                  style={{
+                    width: '3rem', height: '3rem', borderRadius: '50%',
+                    background: subprocessPanelOpen ? 'var(--text-tertiary)' : '#C4944B',
+                    color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: '1rem', fontWeight: 600, border: 'none', cursor: 'pointer',
+                    boxShadow: 'var(--shadow-lg)', position: 'relative',
+                  }}
+                >
+                  {subprocessPanelOpen ? '\u{2715}' : '\u{2699}'}
+                  {subprocesses.hasActive && !subprocessPanelOpen && (
+                    <span style={{
+                      position: 'absolute', top: '-2px', right: '-2px',
+                      width: '10px', height: '10px', borderRadius: '50%',
+                      background: '#6B8F71', border: '2px solid var(--bg-primary)',
+                      animation: 'pulse 2s infinite',
+                    }} />
+                  )}
+                </button>
+              )}
+              {/* Chat panel toggle */}
+              <button
+                onClick={() => { setChatPanelOpen(p => !p); if (!chatPanelOpen) setSubprocessPanelOpen(false); }}
+                title="Toggle chat panel"
+                style={{
+                  width: '3rem', height: '3rem', borderRadius: '50%',
+                  background: chatPanelOpen ? 'var(--text-tertiary)' : 'var(--accent-primary)',
+                  color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontSize: '1.125rem', fontWeight: 600,
+                  border: 'none', cursor: 'pointer',
+                  boxShadow: 'var(--shadow-lg)',
+                }}
+              >
+                {chatPanelOpen ? '\u{2715}' : '\u{1F4AC}'}
+              </button>
+            </div>
           )}
         </main>
 
+        {/* Slide-out Subprocess Panel */}
+        {subprocessPanelOpen && (
+          <SubprocessPanel
+            subprocesses={subprocesses.subprocesses}
+            activeId={subprocesses.activeId}
+            onSetActive={subprocesses.setActiveId}
+            onSendMessage={subprocesses.sendMessage}
+            onKill={subprocesses.kill}
+            onDismiss={subprocesses.dismiss}
+            onClose={() => setSubprocessPanelOpen(false)}
+          />
+        )}
+
         {/* Slide-out Chat Panel */}
-        {chatPanelOpen && view !== 'listening' && (
+        {chatPanelOpen && (
           <aside style={{
             width: '22.5rem', flexShrink: 0,
             display: 'flex', flexDirection: 'column',
@@ -313,20 +495,29 @@ export default function App() {
                 />
               ))}
 
-              {/* Streaming response */}
-              {coordinator.isChatStreaming && coordinator.chatStreaming && (
-                <div className="bubble-ai ai-text" style={{ opacity: 0.9 }}>
-                  <div dangerouslySetInnerHTML={{ __html: renderMarkdown(coordinator.chatStreaming) }} />
-                </div>
+              {/* Streaming thinking + response */}
+              {coordinator.isChatStreaming && (coordinator.thinkingText || coordinator.chatStreaming) && (
+                <>
+                  {/* Live thinking — expandable */}
+                  {coordinator.thinkingText && (
+                    <StreamingThinkingBlock text={coordinator.thinkingText} />
+                  )}
+                  {/* Streaming text */}
+                  {coordinator.chatStreaming && (
+                    <div className="bubble-ai ai-text" style={{ opacity: 0.9 }}>
+                      <div dangerouslySetInnerHTML={{ __html: renderMarkdown(coordinator.chatStreaming) }} />
+                    </div>
+                  )}
+                </>
               )}
 
-              {/* Thinking indicator */}
-              {coordinator.thinkingText && coordinator.isChatStreaming && (
+              {/* Bare thinking indicator (no text yet) */}
+              {coordinator.isChatStreaming && !coordinator.chatStreaming && !coordinator.thinkingText && (
                 <div className="ui-text" style={{
                   fontSize: '0.6875rem', color: 'var(--text-tertiary)',
                   fontStyle: 'italic', padding: '0 var(--space-xs)',
                 }}>
-                  Reasoning...
+                  Thinking...
                 </div>
               )}
 
@@ -347,6 +538,7 @@ export default function App() {
             </div>
           </aside>
         )}
+      </div>
       </div>
     </PrismProvider>
   );

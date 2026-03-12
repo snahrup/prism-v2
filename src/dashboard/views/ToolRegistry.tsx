@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../lib/api-client';
 import type { ToolInfo } from '@shared/api-types';
 
@@ -8,16 +8,24 @@ export function ToolRegistry() {
   const [error, setError] = useState<string | null>(null);
   const [toggling, setToggling] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const fetchTools = useCallback(async () => {
     try {
       const data = await api.tools.list();
-      setTools(data.tools);
+      if (!mountedRef.current) return;
+      setTools(Array.isArray(data.tools) ? data.tools : []);
       setError(null);
     } catch (e) {
+      if (!mountedRef.current) return;
       setError(e instanceof Error ? e.message : 'Failed to fetch tools');
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, []);
 
@@ -29,21 +37,24 @@ export function ToolRegistry() {
     setToggling(toolName);
     try {
       const result = await api.tools.toggle(toolName);
+      if (!mountedRef.current) return;
       setTools(prev =>
         prev.map(t => t.name === toolName ? { ...t, enabled: result.enabled } : t)
       );
     } catch (e) {
+      if (!mountedRef.current) return;
       setError(e instanceof Error ? e.message : 'Toggle failed');
     } finally {
-      setToggling(null);
+      if (mountedRef.current) setToggling(null);
     }
   };
 
-  // Filter tools by search
+  // Filter tools by search — guard against missing description
+  const query = searchQuery.trim().toLowerCase();
   const filteredTools = tools.filter(t =>
-    !searchQuery.trim() ||
-    t.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    t.description.toLowerCase().includes(searchQuery.toLowerCase())
+    !query ||
+    (t.name ?? '').toLowerCase().includes(query) ||
+    (t.description ?? '').toLowerCase().includes(query)
   );
 
   // Group by enabled/disabled
@@ -172,7 +183,7 @@ function ToolCard({
               <span className={`agent-dot ${tool.healthy ? 'healthy' : 'unhealthy'}`} />
             </div>
             <div className="ui-text" style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '0.25rem', lineHeight: 1.4 }}>
-              {tool.description}
+              {tool.description ?? 'No description'}
             </div>
           </div>
 
@@ -198,11 +209,11 @@ function ToolCard({
 
         {/* Stats row */}
         <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-          <StatChip label="Uses" value={String(tool.useCount)} />
+          <StatChip label="Uses" value={String(tool.useCount ?? 0)} />
           {tool.lastUsed && (
             <StatChip label="Last Used" value={new Date(tool.lastUsed).toLocaleTimeString()} />
           )}
-          {tool.permissions.length > 0 && (
+          {Array.isArray(tool.permissions) && tool.permissions.length > 0 && (
             <StatChip label="Permissions" value={tool.permissions.join(', ')} />
           )}
         </div>

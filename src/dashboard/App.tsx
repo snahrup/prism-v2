@@ -10,10 +10,11 @@ import { MessageLog } from './views/MessageLog';
 import { SessionArchive } from './views/SessionArchive';
 import { ToolRegistry } from './views/ToolRegistry';
 import { AppConfig } from './views/AppConfig';
+import { KnowledgeGraph } from './views/KnowledgeGraph';
 
 // ── Navigation items ────────────────────────────────────────────
 
-type ViewId = 'agents' | 'observations' | 'blocks' | 'memory' | 'messages' | 'sessions' | 'tools' | 'config';
+type ViewId = 'agents' | 'observations' | 'blocks' | 'memory' | 'messages' | 'sessions' | 'tools' | 'config' | 'knowledge';
 
 interface NavItem {
   id: ViewId;
@@ -30,6 +31,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'sessions',     label: 'Sessions',       icon: '\u2630' },    // trigram
   { id: 'tools',        label: 'Tool Registry',  icon: '\u2699' },    // gear
   { id: 'config',       label: 'Config',         icon: '\u2638' },    // wheel of dharma
+  { id: 'knowledge',    label: 'Knowledge Graph', icon: '\u2726' },    // four-pointed star
 ];
 
 // ── App Component ───────────────────────────────────────────────
@@ -158,6 +160,7 @@ export function App() {
         {activeView === 'sessions'     && <SessionArchive />}
         {activeView === 'tools'        && <ToolRegistry />}
         {activeView === 'config'       && <AppConfig />}
+        {activeView === 'knowledge'    && <KnowledgeGraph />}
       </main>
     </div>
   );

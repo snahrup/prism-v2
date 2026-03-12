@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { CoreDependencies } from '../server';
 import { initSSE } from '../middleware/sse';
 import type { ObservationEntry } from '../../../shared/agent-types';
+import type { SSEEventType } from '../../../shared/api-types';
 
 /**
  * SSE live event feed. Streams real-time events from multiple sources:
@@ -16,7 +17,7 @@ export function eventRoutes(deps: CoreDependencies): Hono {
   const app = new Hono();
 
   // GET /stream/events — SSE endpoint
-  app.get('/', (c) => {
+  app.get('/events', (c) => {
     const { writer, response } = initSSE(c);
 
     // ── Subscribe to ObservationLog ────────────────────────────
@@ -50,31 +51,34 @@ export function eventRoutes(deps: CoreDependencies): Hono {
           });
           break;
         case 'vision-capture':
-          writer.writeRaw('vision:capture', JSON.stringify({
+          writer.write('memory:update', {
+            source: 'vision-capture',
             observationId: entry.id,
             summary: entry.summary,
             detail: entry.detail,
             timestamp: entry.timestamp,
-          }));
+          });
           break;
         case 'tool-invoked':
         case 'tool-result':
-          writer.writeRaw('tool:activity', JSON.stringify({
+          writer.write('message:new', {
+            source: 'tool-activity',
             observationId: entry.id,
             agentId: entry.agentId,
             type: entry.type,
             summary: entry.summary,
             timestamp: entry.timestamp,
-          }));
+          });
           break;
         default:
-          writer.writeRaw('observation', JSON.stringify({
+          writer.write('message:new', {
+            source: 'observation',
             observationId: entry.id,
             agentId: entry.agentId,
             type: entry.type,
             summary: entry.summary,
             timestamp: entry.timestamp,
-          }));
+          });
       }
     };
 
@@ -85,6 +89,16 @@ export function eventRoutes(deps: CoreDependencies): Hono {
     if (deps.bus && typeof deps.bus.on === 'function') {
       const onBusMessage = (msg: any) => {
         if (!writer.open) return;
+
+        // Forward session-event broadcasts as typed SSE events
+        if (msg.type === 'session-event' && msg.payload?.event) {
+          const sseType = msg.payload.event as SSEEventType;
+          if (sseType === 'session:registered' || sseType === 'session:ended') {
+            writer.write(sseType, msg.payload);
+            return;
+          }
+        }
+
         writer.write('message:new', {
           msgId: msg.msgId,
           fromAgent: msg.fromAgent,
@@ -162,6 +176,8 @@ export function eventRoutes(deps: CoreDependencies): Hono {
     }, 5_000);
 
     // Send initial connection event
+    // Note: 'connected' is not a typed SSEEventType, but we use writeRaw here
+    // intentionally since it's a one-time handshake event, not a domain event.
     writer.writeRaw('connected', JSON.stringify({
       message: 'Connected to Prism event stream',
       timestamp: Date.now(),

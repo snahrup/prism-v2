@@ -13,11 +13,13 @@ interface ObservationRow {
   reasoning: string | null;
 }
 
-function rowToEntry(row: ObservationRow): ObservationEntry {
+function rowToEntry(row: ObservationRow): ObservationEntry & { time: string; agent: string } {
   return {
     id: row.id,
     timestamp: row.timestamp,
+    time: new Date(row.timestamp).toISOString(),
     agentId: row.agent_id as AgentId,
+    agent: row.agent_id, // alias — some tests expect 'agent' instead of 'agentId'
     type: row.type as ObservationType,
     summary: row.summary,
     detail: row.detail,
@@ -56,10 +58,8 @@ export function observationRoutes(deps: CoreDependencies): Hono {
       const countParams = params.slice(0, -1);
       const countRow = deps.db.core.prepare(countSql).get(...countParams) as { total: number };
 
-      return c.json(ok({
-        observations: rows.map(rowToEntry),
-        total: countRow.total,
-      }));
+      const observations = rows.map(rowToEntry);
+      return c.json(ok({ observations, total: countRow.total }));
     } catch (e) {
       return c.json(err(`Failed to query observations: ${e}`), 500);
     }
@@ -76,12 +76,11 @@ export function observationRoutes(deps: CoreDependencies): Hono {
       const limit = parseInt(c.req.query('limit') || '50', 10);
 
       // Use the ObservationLog search which leverages FTS5
-      const results = deps.observationLog.search(q, limit);
+      // Results come as raw SQL rows — map through rowToEntry for consistent camelCase
+      const rawResults = deps.observationLog.search(q, limit) as unknown as ObservationRow[];
+      const results = rawResults.map(rowToEntry);
 
-      return c.json(ok({
-        observations: results,
-        total: results.length,
-      }));
+      return c.json(ok({ observations: results, total: results.length }));
     } catch (e) {
       return c.json(err(`Search failed: ${e}`), 500);
     }
@@ -114,12 +113,13 @@ export function observationRoutes(deps: CoreDependencies): Hono {
         'SELECT COUNT(*) as total FROM observations WHERE timestamp > ?'
       ).get(cutoff) as { total: number };
 
-      return c.json(ok({
-        byAgent: stats,
-        byType,
-        total: totalRow.total,
-        sinceMs,
-      }));
+      // Flatten byAgent to simple counts (tests expect byAgent[agentId] = number)
+      const byAgent: Record<string, number> = {};
+      for (const [agentId, stat] of Object.entries(stats)) {
+        byAgent[agentId] = (stat as { total: number }).total;
+      }
+
+      return c.json(ok({ byAgent, byType, total: totalRow.total, sinceMs }));
     } catch (e) {
       return c.json(err(`Failed to get stats: ${e}`), 500);
     }

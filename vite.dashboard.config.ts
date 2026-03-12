@@ -21,5 +21,24 @@ export default defineConfig({
   server: {
     port: 3790,
     open: true,
+    headers: {
+      'Content-Security-Policy': "frame-ancestors 'self' http://localhost:*",
+    },
+    hmr: {
+      // Allow HMR when embedded in Mission Control iframe
+      host: 'localhost',
+    },
+    proxy: {
+      '/graphrag-api': {
+        target: 'http://localhost:3000',
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/graphrag-api/, ''),
+      },
+      '/prism-api': {
+        target: 'http://localhost:3788',
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/prism-api/, ''),
+      },
+    },
   },
 });

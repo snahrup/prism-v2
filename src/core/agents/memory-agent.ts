@@ -19,6 +19,7 @@
 
 import type { AgentId } from '../../shared/agent-types';
 import type { CortexHypothesis, HypothesisStatus } from '../../shared/types';
+import type { PersistentStore } from '../storage/persistent-store';
 import { BaseAgent, type BaseAgentDeps, type QueryOptions } from './base-agent';
 import { type ContextSection, estimateTokens } from './context-budget';
 
@@ -104,8 +105,17 @@ export class MemoryAgent extends BaseAgent {
   // ── Importance scoring cache ─────────────────────────────
   private _importanceCache = new Map<string, ScoredMemoryEntry[]>();
 
-  constructor(deps: BaseAgentDeps) {
+  // ── Persistent store (for cortex insights/hypotheses) ──
+  private _persistentStore: PersistentStore | null = null;
+
+  constructor(deps: BaseAgentDeps, persistentStore?: PersistentStore) {
     super(deps);
+    this._persistentStore = persistentStore ?? null;
+  }
+
+  /** Inject PersistentStore after construction (e.g. from bootstrap). */
+  setPersistentStore(store: PersistentStore): void {
+    this._persistentStore = store;
   }
 
   // ── Lifecycle ────────────────────────────────────────────
@@ -347,16 +357,63 @@ export class MemoryAgent extends BaseAgent {
         this._updateImportanceScores(parsed.importanceScores);
       }
 
-      // ── Step 10: Post report to bus ──────────────────────
+      // ── Step 10: Persist insights + hypotheses to PersistentStore ──
+      const insightObjects = parsed.insights.map((i) => ({
+        id: `insight-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        type: i.type,
+        title: i.title,
+        summary: i.summary,
+        cycleId,
+        timestamp: Date.now(),
+      }));
+
+      if (this._persistentStore && insightObjects.length > 0) {
+        for (const insight of insightObjects) {
+          try {
+            this._persistentStore.save(
+              'cortex-insight',
+              insight.id,
+              JSON.stringify(insight),
+              'memory-agent',
+              0.8,
+            );
+          } catch (err) {
+            console.error('[MemoryAgent] Failed to persist insight:', err);
+          }
+        }
+      }
+
+      if (this._persistentStore && this._hypotheses.length > 0) {
+        for (const h of this._hypotheses) {
+          try {
+            this._persistentStore.save(
+              'cortex-hypothesis',
+              h.id,
+              JSON.stringify(h),
+              'memory-agent',
+              0.5,
+            );
+          } catch (err) {
+            console.error('[MemoryAgent] Failed to persist hypothesis:', err);
+          }
+        }
+      }
+
+      // Update run stats
+      if (this._persistentStore) {
+        try {
+          const runsRecord = this._persistentStore.get('cortex', 'analysis-runs');
+          const runCount = runsRecord ? Number(runsRecord.value) + 1 : 1;
+          this._persistentStore.save('cortex', 'analysis-runs', String(runCount), 'memory-agent');
+          this._persistentStore.save('cortex', 'last-run', String(Date.now()), 'memory-agent');
+        } catch { /* best effort */ }
+      }
+
+      // ── Step 11: Post report to bus ──────────────────────
       const hypothesisIds = this._hypotheses.map((h) => h.id);
       this.postReport({
         kind: 'cortex-report' as const,
-        insights: parsed.insights.map((i) => ({
-          id: `insight-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          type: i.type,
-          title: i.title,
-          summary: i.summary,
-        })),
+        insights: insightObjects,
         hypothesesUpdated: hypothesisIds.slice(0, 10),
         analysisRunId: cycleId,
         timestamp: Date.now(),

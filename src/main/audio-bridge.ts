@@ -11,11 +11,13 @@
 
 import { ipcMain } from 'electron';
 import type { DeepgramClient, TranscriptEvent } from '../core/integrations/deepgram';
+import type { WorkingMemory } from '../core/storage/working-memory';
 import { getAllWindows } from './windows';
 
 // ── State ──────────────────────────────────────────────────────────
 
 let deepgramClient: DeepgramClient | null = null;
+let workingMemoryRef: WorkingMemory | null = null;
 let isListenerAttached = false;
 
 // ── IPC Channels ───────────────────────────────────────────────────
@@ -81,9 +83,11 @@ function attachDeepgramListeners(client: DeepgramClient): void {
  * Registers IPC handlers for audio start/stop/data.
  *
  * @param client - DeepgramClient instance (may be undefined if no API key)
+ * @param workingMemory - WorkingMemory for tracking listening state
  */
-export function initAudioBridge(client?: DeepgramClient): void {
+export function initAudioBridge(client?: DeepgramClient, workingMemory?: WorkingMemory): void {
   deepgramClient = client ?? null;
+  workingMemoryRef = workingMemory ?? null;
 
   if (deepgramClient) {
     attachDeepgramListeners(deepgramClient);
@@ -97,6 +101,7 @@ export function initAudioBridge(client?: DeepgramClient): void {
 
     try {
       await deepgramClient.connect();
+      workingMemoryRef?.setCache('is-listening', true, 24 * 60 * 60_000); // long TTL — cleared on stop
       return { success: true };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -113,6 +118,7 @@ export function initAudioBridge(client?: DeepgramClient): void {
 
     try {
       deepgramClient.disconnect();
+      workingMemoryRef?.setCache('is-listening', false, 24 * 60 * 60_000);
       return { success: true };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

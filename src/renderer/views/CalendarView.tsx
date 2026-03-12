@@ -5,10 +5,10 @@
  * Provides Day, Week, and Agenda views of calendar events,
  * meeting response actions, event creation with availability checking.
  */
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { CalendarEvent, CalendarCreateRequest, BusyStatus } from '../../shared/types';
 import {
-  Calendar, Clock, MapPin, Users, Plus,
+  Calendar, Clock, MapPin, Users, Plus, ArrowLeft,
   ChevronLeft, ChevronRight, Loader2, Video, RefreshCw,
 } from 'lucide-react';
 
@@ -134,9 +134,17 @@ export default function CalendarView({ onBack }: Props) {
   const [createAttendees, setCreateAttendees] = useState('');
   const [creating, setCreating] = useState(false);
 
+  // ── Unmount guard ──────────────────────────────────────────────
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    return () => { mountedRef.current = false; };
+  }, []);
+
   // ── Data loading ─────────────────────────────────────────────
 
-  const cal = (window as any).prism.calendar;
+  // NOTE: window.prism.calendar is not yet wired in preload/ipc-bridge.
+  // Using optional chaining throughout to prevent crashes until backend is ready.
+  const cal = (window as any).prism?.calendar;
 
   const loadEvents = useCallback(async () => {
     if (!cal?.getEvents) { setLoading(false); return; }
@@ -146,22 +154,25 @@ export default function CalendarView({ onBack }: Props) {
       else if (viewMode === 'week') { start = getMonday(selectedDate); end = addDays(start, 7); }
       else { start = startOfDay(selectedDate); end = addDays(start, 14); }
       const result = await cal.getEvents(start.toISOString(), end.toISOString());
+      if (!mountedRef.current) return;
       setEvents(result || []);
       setComStatus('connected');
     } catch {
+      if (!mountedRef.current) return;
       setComStatus('disconnected');
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
-  }, [viewMode, selectedDate]);
+  }, [cal, viewMode, selectedDate]);
 
   const loadUpcoming = useCallback(async () => {
     if (!cal?.getUpcoming) return;
     try {
       const result = await cal.getUpcoming(3);
+      if (!mountedRef.current) return;
       setUpcoming(result || []);
-    } catch {}
-  }, []);
+    } catch { /* swallow — calendar may be unavailable */ }
+  }, [cal]);
 
   useEffect(() => { setLoading(true); loadEvents(); }, [loadEvents]);
   useEffect(() => { loadUpcoming(); }, [loadUpcoming]);
@@ -169,7 +180,7 @@ export default function CalendarView({ onBack }: Props) {
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     await Promise.all([loadEvents(), loadUpcoming()]);
-    setRefreshing(false);
+    if (mountedRef.current) setRefreshing(false);
   }, [loadEvents, loadUpcoming]);
 
   // ── Navigation ───────────────────────────────────────────────
@@ -203,9 +214,11 @@ export default function CalendarView({ onBack }: Props) {
     } catch (err) {
       console.error('[CalendarView] Respond failed:', err);
     } finally {
-      setActionLoading((prev) => { const next = new Set(prev); next.delete(entryId); return next; });
+      if (mountedRef.current) {
+        setActionLoading((prev) => { const next = new Set(prev); next.delete(entryId); return next; });
+      }
     }
-  }, [loadEvents]);
+  }, [cal, loadEvents]);
 
   // ── Create event ─────────────────────────────────────────────
 
@@ -225,6 +238,7 @@ export default function CalendarView({ onBack }: Props) {
         if (emails.length > 0) { req.attendees = { required: emails }; req.isMeeting = true; }
       }
       await cal.createEvent(req);
+      if (!mountedRef.current) return;
       setCreateSubject(''); setCreateLocation(''); setCreateStart('');
       setCreateEnd(''); setCreateBody(''); setCreateAttendees('');
       setShowCreate(false);
@@ -232,9 +246,9 @@ export default function CalendarView({ onBack }: Props) {
     } catch (err) {
       console.error('[CalendarView] Create failed:', err);
     } finally {
-      setCreating(false);
+      if (mountedRef.current) setCreating(false);
     }
-  }, [createSubject, createLocation, createStart, createEnd, createBody, createAttendees, loadEvents, loadUpcoming]);
+  }, [cal, createSubject, createLocation, createStart, createEnd, createBody, createAttendees, loadEvents, loadUpcoming]);
 
   // ── Computed data ────────────────────────────────────────────
 
@@ -259,6 +273,17 @@ export default function CalendarView({ onBack }: Props) {
 
   return (
     <div className="prism-grid-bg flex flex-col gap-4 h-full" style={{ padding: '1.5rem' }}>
+      {/* Header with back button */}
+      <div className="flex items-center gap-3">
+        <button onClick={onBack} style={{ padding: '0.375rem', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}>
+          <ArrowLeft className="w-4 h-4" />
+        </button>
+        <div>
+          <h2 style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>Calendar</h2>
+          <span style={{ fontSize: '0.6875rem', color: 'var(--text-tertiary)' }}>Outlook Calendar integration</span>
+        </div>
+      </div>
+
       {/* Upcoming meetings + COM status */}
       <div className="flex items-center gap-4">
         <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -568,7 +593,7 @@ function EventCard({
       )}
 
       {/* Attendees */}
-      {event.attendees.length > 0 && (
+      {event.attendees?.length > 0 && (
         <div className="flex items-center gap-1.5" style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
           <Users className="w-3 h-3 shrink-0" />
           <span>{event.attendees.length} attendee{event.attendees.length !== 1 ? 's' : ''}</span>

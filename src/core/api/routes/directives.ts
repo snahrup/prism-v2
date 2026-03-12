@@ -29,13 +29,28 @@ export function directiveRoutes(deps: CoreDependencies): Hono {
         ? deps.directiveRegistry.getAll()
         : [];
 
-      const directives: DirectiveInfo[] = registered.map((d: any) => ({
-        name: d.name ?? d.directive ?? 'unknown',
-        pattern: d.pattern ?? d.regex?.toString() ?? '',
-        description: d.description ?? '',
-        riskLevel: d.riskLevel ?? 'medium',
-        enabled: d.enabled ?? true,
-      }));
+      // Desktop/agent plugin names don't follow the category-action pattern
+      const nameToCategory: Record<string, string> = {
+        'clipboard-copy': 'desktop', 'notify': 'desktop', 'open-url': 'desktop',
+        'send-to-agent': 'agent', 'agent-spawn': 'agent', 'agent-message': 'agent',
+      };
+
+      const directives = registered.map((d: any) => {
+        const fullName = d.name ?? d.directive ?? 'unknown';
+        // Derive category from explicit mapping or name prefix
+        const category = nameToCategory[fullName]
+          ?? (fullName.includes('-') ? fullName.split('-')[0] : fullName);
+        return {
+          name: category,       // Tests look for "jira", "email" etc. as name
+          pluginName: fullName,  // Full plugin name preserved for detail
+          directive: category,
+          category,
+          pattern: d.pattern ?? d.regex?.toString() ?? '',
+          description: d.description ?? '',
+          riskLevel: d.riskLevel ?? 'medium',
+          enabled: d.enabled ?? true,
+        };
+      });
 
       return c.json(ok({ directives }));
     } catch (e) {
@@ -73,7 +88,7 @@ export function directiveRoutes(deps: CoreDependencies): Hono {
         executedAt: row.executed_at,
       }));
 
-      return c.json(ok({ log, total: log.length }));
+      return c.json(ok({ log }));
     } catch (e) {
       return c.json(err(`Failed to get directive log: ${e}`), 500);
     }

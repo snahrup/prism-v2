@@ -1,3 +1,5 @@
+// DEPRECATED: This component is not imported anywhere. Superseded by AppSidebar status indicators. Safe to delete.
+
 /**
  * LiveStatusBar -- Top status bar showing live connection states.
  *
@@ -5,7 +7,7 @@
  * Shows Deepgram (audio), Vision (screen), Nexus, and voice agent status.
  * Includes pin, pause/resume, and window mode controls.
  */
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import {
   Mic, Monitor, Camera, AudioLines, Pause, Play,
@@ -34,20 +36,35 @@ export default function LiveStatusBar({
   onTogglePin, onPause, onResume, onEnterWidgetMode, onEnterBarMode,
 }: LiveStatusBarProps) {
   const [nexusStatus, setNexusStatus] = useState<'connected' | 'disconnected'>('disconnected');
+  const mountedRef = useRef(true);
 
-  // Nexus health check
+  // Nexus health check — uses AbortController to cancel in-flight fetch on unmount
   useEffect(() => {
+    mountedRef.current = true;
+    const controller = new AbortController();
+
     const checkNexusHealth = async () => {
       try {
-        const response = await fetch('http://localhost:3777/api/health', { method: 'GET', signal: AbortSignal.timeout(3000) });
-        setNexusStatus(response.ok ? 'connected' : 'disconnected');
+        const response = await fetch('http://localhost:3777/api/health', {
+          method: 'GET',
+          signal: controller.signal,
+        });
+        if (mountedRef.current) {
+          setNexusStatus(response.ok ? 'connected' : 'disconnected');
+        }
       } catch {
-        setNexusStatus('disconnected');
+        if (mountedRef.current) {
+          setNexusStatus('disconnected');
+        }
       }
     };
     checkNexusHealth();
     const interval = setInterval(checkNexusHealth, 30_000);
-    return () => clearInterval(interval);
+    return () => {
+      mountedRef.current = false;
+      controller.abort();
+      clearInterval(interval);
+    };
   }, []);
 
   const handleMinimize = useCallback(() => window.prism.window.minimize(), []);

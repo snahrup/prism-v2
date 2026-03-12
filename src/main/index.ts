@@ -43,10 +43,10 @@ import { initIpcBridge, teardownIpcBridge } from './ipc-bridge';
 import { initAudioBridge, shutdownAudioBridge } from './audio-bridge';
 import { ElectronScreenshotService } from './vision-bridge';
 
-// ── Prevent GPU crashes on Windows ──────────────────────────────────
-
+// ── GPU config — prevent crashes while allowing desktop capture ──────
+// disableHardwareAcceleration() prevents GPU process crashes on Windows.
+// DO NOT add --disable-gpu-compositing — it breaks desktopCapturer (WGC API needs compositing).
 app.disableHardwareAcceleration();
-app.commandLine.appendSwitch('disable-gpu-compositing');
 
 // ── Crash diagnostics ───────────────────────────────────────────────
 
@@ -89,10 +89,33 @@ const DEFAULT_SETTINGS: PrismSettings = {
   notionApiKey: process.env.NOTION_API_KEY ?? '',
   notionFeedPageId: process.env.NOTION_FEED_PAGE_ID ?? '922e3213037841e38a1434be1ded9c44',
   defaultMode: 'attentive',
-  visionEnabled: false,
+  visionEnabled: true,
+  graphragBaseUrl: process.env.GRAPHRAG_BASE_URL ?? 'http://localhost:3000',
 };
 
+/**
+ * Auto-migrate settings from Prism v1 if v2 settings don't exist yet.
+ * v1 stores settings at: AppData/Roaming/prism/prism-data/settings.json
+ */
+function migrateFromV1IfNeeded(): void {
+  if (fs.existsSync(SETTINGS_FILE)) return; // v2 already has settings
+
+  const v1SettingsFile = path.join(app.getPath('appData'), 'prism', 'prism-data', 'settings.json');
+  try {
+    if (fs.existsSync(v1SettingsFile)) {
+      const raw = fs.readFileSync(v1SettingsFile, 'utf-8');
+      const v1Settings = JSON.parse(raw);
+      fs.mkdirSync(SETTINGS_DIR, { recursive: true });
+      fs.writeFileSync(SETTINGS_FILE, JSON.stringify({ ...DEFAULT_SETTINGS, ...v1Settings }, null, 2), 'utf-8');
+      console.log('[main] Migrated settings from Prism v1');
+    }
+  } catch (err) {
+    console.warn('[main] v1 settings migration failed (non-fatal):', err);
+  }
+}
+
 function loadSettings(): PrismSettings {
+  migrateFromV1IfNeeded();
   try {
     if (fs.existsSync(SETTINGS_FILE)) {
       const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
@@ -230,25 +253,25 @@ function registerGlobalShortcuts(): void {
 
 // ── Inject Real Screenshot Service ──────────────────────────────────
 
-function injectScreenshotService(services: CoreServices): void {
+function injectVisionServices(services: CoreServices): void {
   const realScreenshotService = new ElectronScreenshotService();
   services.agents.vision.setScreenshotService(realScreenshotService);
+
+  // Inject the ClaudeVisionClient for direct image analysis (screenshot → Claude Vision API)
+  if (services.claude) {
+    services.agents.vision.setVisionClient(services.claude);
+  }
 
   // Also update the screenshot reference in the services bag
   (services as any).screenshot = realScreenshotService;
 
-  console.log('[main] Real screenshot service injected into VisionAgent');
+  console.log('[main] Real screenshot + vision client injected into VisionAgent');
 }
 
 // ── Bootstrap Core ──────────────────────────────────────────────────
 
 async function startCore(): Promise<CoreServices> {
   const settings = loadSettings();
-
-  // Ensure ANTHROPIC_API_KEY is set (required by core)
-  if (!process.env.ANTHROPIC_API_KEY) {
-    console.warn('[main] ANTHROPIC_API_KEY not set — Claude client will fail');
-  }
 
   console.log('[main] Bootstrapping core...');
   const services = await bootstrapCore(settings);
@@ -271,20 +294,28 @@ app.whenReady().then(async () => {
     return;
   }
 
-  // 2. Inject real Electron services (screenshot via desktopCapturer)
-  injectScreenshotService(coreServices);
+  // 2. Inject real Electron services (screenshot + Claude Vision for image analysis)
+  injectVisionServices(coreServices);
 
   // 3. Wire IPC bridge (renderer ↔ core)
   initIpcBridge(coreServices, configStore);
 
   // 4. Wire audio bridge (renderer audio → Deepgram)
-  initAudioBridge(coreServices.deepgram);
+  initAudioBridge(coreServices.deepgram, coreServices.workingMemory);
 
   // 5. Create windows
   if (!isWidgetOnly) {
-    createMainWindow();
+    const mw = createMainWindow();
+    // Open DevTools for debugging — remove once stable
+    mw.webContents.openDevTools({ mode: 'detach' });
   }
-  createWidgetWindow();
+  try {
+    console.log('[main] Creating widget window...');
+    const w = createWidgetWindow();
+    console.log('[main] Widget window created:', w?.id, 'visible:', w?.isVisible(), 'bounds:', JSON.stringify(w?.getBounds()));
+  } catch (err) {
+    console.error('[main] Widget window creation FAILED:', err);
+  }
 
   // 6. System tray
   createTray();
@@ -314,6 +345,27 @@ app.whenReady().then(async () => {
   });
 
   console.log('[Prism v2] Fully initialized and ready');
+
+  // ── Diagnostic: test Agent SDK chat round-trip ──
+  setTimeout(async () => {
+    console.log('[DIAG] Testing chat agent SDK round-trip...');
+    try {
+      let gotText = false;
+      for await (const event of coreServices!.agents.chat.streamChat('Say hello in one sentence.')) {
+        if (event.type === 'text-delta') {
+          if (!gotText) { console.log('[DIAG] ✓ First text-delta received — Agent SDK is WORKING'); gotText = true; }
+          process.stdout.write(event.data);
+        } else if (event.type === 'error') {
+          console.error('[DIAG] ✗ Chat error:', event.data);
+        } else if (event.type === 'complete') {
+          console.log('\n[DIAG] ✓ Chat complete');
+        }
+      }
+      if (!gotText) console.error('[DIAG] ✗ No text-delta events received — SDK may be broken');
+    } catch (err) {
+      console.error('[DIAG] ✗ Chat agent threw:', err);
+    }
+  }, 5000);
 });
 
 // ── macOS activate (click dock icon) ──────────────────────────────

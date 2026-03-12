@@ -18,6 +18,7 @@ import type { ContextSection } from './context-budget';
 import { estimateTokens } from './context-budget';
 import { getCoreDb } from '../storage/db';
 import type Database from 'better-sqlite3';
+import type { ClaudeVisionClient } from '../integrations/claude';
 
 // ── Service Interfaces ───────────────────────────────────────────
 
@@ -92,7 +93,7 @@ Respond with ONLY valid JSON:
 export class VisionAgent extends BaseAgent {
   readonly agentId: AgentId = 'vision';
   readonly agentLabel = 'Vision Agent';
-  readonly model = 'claude-haiku-4-5-20251001';
+  readonly model = 'claude-sonnet-4-6';
   readonly maxTurns = 1;
   readonly persistSession = false;
 
@@ -103,12 +104,23 @@ export class VisionAgent extends BaseAgent {
   // State
   previousCapture: VisionCapture | null = null;
   private intervalHandle: ReturnType<typeof setInterval> | null = null;
-  private isCapturing = false;
+  private _isCapturing = false;
   private captureCount = 0;
+
+  /** Whether a capture is actively in progress right now */
+  get isCapturing(): boolean {
+    return this._isCapturing;
+  }
+
+  /** Whether the periodic capture loop is running */
+  get isRunning(): boolean {
+    return this.intervalHandle !== null;
+  }
 
   // Services (injectable — mocked by default)
   private screenshotService: ScreenshotService;
   private ocrService: OCRService;
+  private visionClient: ClaudeVisionClient | null = null;
 
   // DB access for vision_captures
   private db: Database.Database;
@@ -119,6 +131,7 @@ export class VisionAgent extends BaseAgent {
     options?: {
       screenshotService?: ScreenshotService;
       ocrService?: OCRService;
+      visionClient?: ClaudeVisionClient;
       captureIntervalMs?: number;
       significanceThreshold?: number;
     },
@@ -127,6 +140,7 @@ export class VisionAgent extends BaseAgent {
 
     this.screenshotService = options?.screenshotService ?? new MockScreenshotService();
     this.ocrService = options?.ocrService ?? new MockOCRService();
+    this.visionClient = options?.visionClient ?? null;
     this.captureIntervalMs = options?.captureIntervalMs ?? 30_000;
     this.significanceThreshold = options?.significanceThreshold ?? 0.3;
 
@@ -237,12 +251,12 @@ export class VisionAgent extends BaseAgent {
    * 7. Log to observation log
    */
   async captureAndAnalyze(): Promise<VisionCapture> {
-    if (this.isCapturing) {
+    if (this._isCapturing) {
       this.observe('Capture skipped — already in progress', '{}');
       return this.previousCapture ?? this._emptyCapture();
     }
 
-    this.isCapturing = true;
+    this._isCapturing = true;
     const captureStart = Date.now();
     const captureId = `vc-${captureStart.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -268,6 +282,7 @@ export class VisionAgent extends BaseAgent {
           width: shot.width,
           height: shot.height,
           screenshotPath: '', // No disk persistence in vision agent — ScreenshotService handles that
+          thumbnailDataUrl: shot.dataUrl, // Retain for API thumbnail rendering
           ocrText,
           activeWindow: this._extractActiveWindow(ocrText),
         });
@@ -301,8 +316,12 @@ export class VisionAgent extends BaseAgent {
       // Step 4: Run vision model analysis if needed
       let analysis: VisionAnalysis | undefined;
 
-      if (shouldRunFullAnalysis && combinedOcrText.length > 20) {
-        analysis = await this._runVisionAnalysis(combinedOcrText, monitors);
+      // Collect raw data URLs for direct image analysis
+      const screenshotDataUrls = screenshots.map(s => s.dataUrl);
+      const hasRealImages = screenshotDataUrls.some(url => url && url.length > 100);
+
+      if (shouldRunFullAnalysis && (hasRealImages || combinedOcrText.length > 20)) {
+        analysis = await this._runVisionAnalysis(combinedOcrText, monitors, screenshotDataUrls);
       } else if (this.previousCapture?.analysis) {
         // Carry forward previous analysis with minor update
         analysis = {
@@ -346,7 +365,7 @@ export class VisionAgent extends BaseAgent {
       this.observe(`Capture failed: ${errMsg}`, JSON.stringify({ error: errMsg, captureId }));
       return this.previousCapture ?? this._emptyCapture();
     } finally {
-      this.isCapturing = false;
+      this._isCapturing = false;
     }
   }
 
@@ -355,21 +374,56 @@ export class VisionAgent extends BaseAgent {
   private async _runVisionAnalysis(
     ocrText: string,
     monitors: VisionMonitorCapture[],
+    screenshotDataUrls?: string[],
   ): Promise<VisionAnalysis> {
-    const monitorSummaries = monitors.map((m) =>
-      `Monitor ${m.monitorIndex} (${m.width}x${m.height}): ${m.activeWindow || 'Unknown window'}\nOCR: ${m.ocrText.slice(0, 500)}`,
-    ).join('\n\n');
-
     const previousContext = this.previousCapture?.analysis
       ? `\nPrevious context: ${this.previousCapture.analysis.contextSummary}\nPrevious apps: ${this.previousCapture.analysis.applications.join(', ')}`
       : '\nThis is the first capture — no previous context.';
 
-    const prompt = `Analyze these screen captures:
+    // Prefer direct image analysis via ClaudeVisionClient (sends actual screenshots)
+    if (this.visionClient && screenshotDataUrls && screenshotDataUrls.length > 0) {
+      try {
+        const images = screenshotDataUrls
+          .filter(url => url && url.length > 100) // skip empty data URLs
+          .map(url => {
+            // Parse "data:image/png;base64,..." format
+            const match = url.match(/^data:(image\/\w+);base64,(.+)/);
+            if (!match) return null;
+            return {
+              base64: match[2],
+              mediaType: match[1] as 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp',
+            };
+          })
+          .filter((img): img is NonNullable<typeof img> => img !== null);
 
-${monitorSummaries}
-${previousContext}
+        if (images.length > 0) {
+          const prompt = `Analyze these ${images.length} screen capture(s).${previousContext}\n\nRespond with ONLY valid JSON matching your system prompt schema.`;
 
-Respond with ONLY valid JSON matching your system prompt schema.`;
+          const raw = await this.visionClient.analyzeImage({
+            model: 'claude-haiku-4-5-20251001',
+            systemPrompt: VISION_SYSTEM_PROMPT,
+            images,
+            prompt,
+            maxTokens: 1024,
+            temperature: 0,
+          });
+
+          this.observe('Vision analysis via direct image API', JSON.stringify({ imageCount: images.length }));
+          return this._parseVisionAnalysis(raw);
+        }
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        this.observe(`Direct vision analysis failed, falling back to text: ${errMsg}`, JSON.stringify({ error: errMsg }));
+        // Fall through to text-based analysis
+      }
+    }
+
+    // Fallback: text-based analysis via Agent SDK
+    const monitorSummaries = monitors.map((m) =>
+      `Monitor ${m.monitorIndex} (${m.width}x${m.height}): ${m.activeWindow || 'Unknown window'}\nOCR: ${m.ocrText.slice(0, 500)}`,
+    ).join('\n\n');
+
+    const prompt = `Analyze these screen captures:\n\n${monitorSummaries}${previousContext}\n\nRespond with ONLY valid JSON matching your system prompt schema.`;
 
     try {
       const raw = await this.query(prompt);
@@ -385,11 +439,7 @@ Respond with ONLY valid JSON matching your system prompt schema.`;
 
   private _parseVisionAnalysis(raw: string): VisionAnalysis {
     try {
-      let json = raw.trim();
-      if (json.startsWith('```')) {
-        json = json.replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '');
-      }
-
+      const json = this._extractJson(raw);
       const data = JSON.parse(json);
 
       return {
@@ -417,6 +467,79 @@ Respond with ONLY valid JSON matching your system prompt schema.`;
         confidence: 0,
       };
     }
+  }
+
+  /**
+   * Robustly extract a JSON object from a model response that may contain
+   * markdown fences, preamble text, or other non-JSON content.
+   */
+  private _extractJson(raw: string): string {
+    const trimmed = raw.trim();
+
+    // 1. Try direct parse (cleanest case)
+    if (trimmed.startsWith('{')) {
+      // If the text starts with { but has trailing garbage (e.g. doubled from Agent SDK),
+      // find the matching closing brace
+      const end = this._findMatchingBrace(trimmed);
+      if (end !== -1) return trimmed.slice(0, end + 1);
+      return trimmed;
+    }
+
+    // 2. Extract from markdown fences (```json ... ``` anywhere in the text)
+    const fenceMatch = trimmed.match(/```(?:json)?\s*\n?([\s\S]*?)\n?\s*```/);
+    if (fenceMatch?.[1]) {
+      const inner = fenceMatch[1].trim();
+      if (inner.startsWith('{')) return inner;
+    }
+
+    // 3. Find first { and extract the JSON object
+    const braceStart = trimmed.indexOf('{');
+    if (braceStart !== -1) {
+      const substring = trimmed.slice(braceStart);
+      const end = this._findMatchingBrace(substring);
+      if (end !== -1) return substring.slice(0, end + 1);
+      return substring;
+    }
+
+    // 4. Nothing found — return raw and let JSON.parse throw
+    return trimmed;
+  }
+
+  /**
+   * Find the index of the closing brace that matches the opening brace at position 0.
+   * Handles nested objects and strings with escaped quotes.
+   */
+  private _findMatchingBrace(text: string): number {
+    if (text[0] !== '{') return -1;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\' && inString) {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = !inString;
+        continue;
+      }
+      if (inString) continue;
+
+      if (ch === '{') depth++;
+      else if (ch === '}') {
+        depth--;
+        if (depth === 0) return i;
+      }
+    }
+
+    return -1; // unbalanced
   }
 
   private _buildFallbackAnalysis(
@@ -606,5 +729,10 @@ Respond with ONLY valid JSON matching your system prompt schema.`;
   setOCRService(service: OCRService): void {
     this.ocrService = service;
     this.observe('OCR service updated', '{}');
+  }
+
+  setVisionClient(client: ClaudeVisionClient): void {
+    this.visionClient = client;
+    this.observe('Vision client updated (direct image analysis enabled)', '{}');
   }
 }

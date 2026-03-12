@@ -37,7 +37,7 @@ Steve is in deep focus mode. Do NOT interrupt. Accumulate transcript silently. O
 export class ChatAgent extends BaseAgent {
   readonly agentId: AgentId = 'chat';
   readonly agentLabel = 'Chat Agent';
-  readonly model = 'claude-sonnet-4-6';
+  readonly model = 'claude-opus-4-6';
   readonly maxTurns = 15;
   readonly persistSession = true;
 
@@ -151,6 +151,103 @@ export class ChatAgent extends BaseAgent {
     }
   }
 
+  /**
+   * Stream a chat message. Streaming entry point for the IPC bridge.
+   *
+   * Flow:
+   *  1. Check DirectiveRegistry for a directive match (fast path — no LLM call)
+   *  2. If directive: yield result as a single text-delta + complete
+   *  3. If not: yield events from streamQuery with full assembled context
+   *  4. After response: write to chat_context block for continuity
+   */
+  async *streamChat(text: string, payload?: ChatPayload): AsyncGenerator<StreamEvent> {
+    const chatPayload = payload ?? { text };
+
+    // ── Fast path: directive match ──
+    const directiveMatch = this.directives.match(text.trim());
+    if (directiveMatch) {
+      this.observe(
+        `Directive matched: ${directiveMatch.plugin.name}`,
+        JSON.stringify({ input: text.slice(0, 200) }),
+        'User input matched a registered directive pattern — executing directly without LLM',
+      );
+
+      const ctx = this._buildDirectiveContext();
+      try {
+        const result = await directiveMatch.plugin.execute(directiveMatch.match, ctx);
+        this._updateChatContext(text, result);
+
+        yield {
+          type: 'text-delta',
+          data: result,
+          agentId: this.agentId,
+          timestamp: Date.now(),
+        };
+        yield { type: 'complete', data: '', agentId: this.agentId, timestamp: Date.now() };
+        return;
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        yield { type: 'error', data: `Directive failed: ${errMsg}`, agentId: this.agentId, timestamp: Date.now() };
+        return;
+      }
+    }
+
+    // ── Full LLM streaming path ──
+    this.chatAbortController?.abort();
+    const localAc = new AbortController();
+    this.chatAbortController = localAc;
+
+    const fullChunks: string[] = [];
+
+    try {
+      for await (const event of this.streamQuery(text, {
+        tools: true,
+        thinking: true,
+        maxTokens: 8192,
+      })) {
+        if (localAc.signal.aborted) break;
+        if (event.type === 'text-delta') fullChunks.push(event.data);
+        yield event;
+      }
+
+      // Post-stream: collect full text for inline directives + context update
+      const fullText = fullChunks.join('');
+      if (fullText) {
+        await this._executeInlineDirectives(fullText);
+        this._updateChatContext(text, fullText);
+
+        this.workingMemory.appendChat({
+          id: `msg-${Date.now().toString(36)}`,
+          role: 'user',
+          content: text,
+          timestamp: Date.now(),
+          images: chatPayload.images?.map((img, i) => ({
+            id: `img-${i}`,
+            base64: img.base64,
+            mediaType: img.mediaType,
+            filename: img.filename,
+            sizeBytes: img.base64.length,
+          })),
+        });
+        this.workingMemory.appendChat({
+          id: `msg-${Date.now().toString(36)}-r`,
+          role: 'assistant',
+          content: fullText,
+          timestamp: Date.now(),
+        });
+      }
+    } catch (err) {
+      if (!localAc.signal.aborted) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        yield { type: 'error', data: errMsg, agentId: this.agentId, timestamp: Date.now() };
+      }
+    } finally {
+      if (this.chatAbortController === localAc) {
+        this.chatAbortController = null;
+      }
+    }
+  }
+
   /** Abort any in-flight chat query */
   override abort(): void {
     this.chatAbortController?.abort();
@@ -181,7 +278,7 @@ export class ChatAgent extends BaseAgent {
 
 You are Prism — Steve's always-on AI companion. He's talking to you directly. Be concise, natural, and sharp — like a trusted colleague who's been listening to everything all day.
 
-You CAN see Steve's screen. Screenshots are captured every 10 seconds. Screen OCR and active window context are included in your context when available.
+You CAN see Steve's screen. Screenshots are captured every 30 seconds via the Vision Agent and analyzed by Claude Vision. The screen_context memory block in your context contains the latest analysis — active applications, detected entities, and context summary. If screen_context is present below, USE IT to answer questions about what Steve is looking at. If it's absent, the vision pipeline may still be initializing — say so honestly.
 
 ## CRITICAL: ACT, DON'T ASK
 
@@ -222,7 +319,34 @@ ${toolPrompt}
 Directives execute silently. NEVER show directive syntax in conversational text.
 ${directiveList}
 
-**PREFER REAL TOOLS over text directives.** Directives are for quick fire-and-forget actions only.`;
+**PREFER REAL TOOLS over text directives.** Directives are for quick fire-and-forget actions only.
+
+## SUBPROCESS ORCHESTRATION
+
+You can spawn interactive Claude Code sessions in ANY repo on Steve's machine. These are full Claude Code sessions that stay alive — Steve can click in and chat with them directly, or you manage them autonomously.
+
+**When to spawn:**
+- Conversation reveals something actionable in a specific codebase
+- A bug fix, feature, refactor, or investigation needs to happen in a project repo
+- Steve mentions something that "needs to get done" in a specific project
+
+**How to use:**
+1. Naturally offer: "I'll spin up a session in that repo to handle it."
+2. For obvious tasks, just do it — don't ask permission.
+3. Use subprocess.spawn with the repo path and clear task description.
+4. Periodically check progress with subprocess.getOutput.
+5. If a subprocess hits issues, guide it with subprocess.sendMessage.
+6. Report results to Steve when the subprocess finishes.
+
+**Known project repos:**
+- Auto-Claude: ~/CascadeProjects/Auto-Claude
+- Cortex (Open Cowork): ~/CascadeProjects/open-cowork
+- Morphic: ~/CascadeProjects/morphic
+- Fabric Toolbox: ~/CascadeProjects/fabric_toolbox
+- Nexus: ~/CascadeProjects/nexus
+- Prism v2: ~/CascadeProjects/prism-v2
+
+These sessions use Steve's MAX subscription — no API costs. Spawn freely when useful.`;
   }
 
   // ── Context Sections (Dynamic) ────────────────────────────────
@@ -274,14 +398,14 @@ ${directiveList}
       });
     }
 
-    // Priority 2: Screen context from vision agent
+    // Priority 1: Screen context from vision agent (high priority — answers "what's on my screen?" instantly)
     const screenContext = this.readBlock('screen_context');
     if (screenContext) {
       sections.push({
         label: 'screen_context',
-        content: screenContext,
-        tokens: estimateTokens(screenContext),
-        priority: 2,
+        content: `## CURRENT SCREEN\n${screenContext}`,
+        tokens: estimateTokens(screenContext) + 10,
+        priority: 1,
       });
     }
 

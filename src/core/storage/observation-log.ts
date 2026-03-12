@@ -9,6 +9,7 @@ export class ObservationLog extends EventEmitter {
 
   constructor() {
     super();
+    this.setMaxListeners(30); // 6 agents + routes + IPC bridge + SSE listeners
     this.db = getCoreDb();
     this.insertStmt = this.db.prepare(`
       INSERT INTO observations (id, timestamp, agent_id, type, summary, detail, reasoning)
@@ -116,6 +117,19 @@ export class ObservationLog extends EventEmitter {
 
   // ── Query methods for dashboard ───────────────────────────────
 
+  /** Map a raw SQLite row (snake_case) to an ObservationEntry (camelCase). */
+  private rowToEntry(row: Record<string, unknown>): ObservationEntry {
+    return {
+      id: row.id as string,
+      timestamp: row.timestamp as number,
+      agentId: row.agent_id as AgentId,
+      type: row.type as ObservationType,
+      summary: row.summary as string,
+      detail: row.detail as string,
+      reasoning: row.reasoning as string | undefined,
+    };
+  }
+
   getRecent(limit = 100, agentFilter?: AgentId, typeFilter?: ObservationType): ObservationEntry[] {
     let sql = 'SELECT * FROM observations';
     const conditions: string[] = [];
@@ -125,16 +139,16 @@ export class ObservationLog extends EventEmitter {
     if (conditions.length) sql += ' WHERE ' + conditions.join(' AND ');
     sql += ' ORDER BY timestamp DESC LIMIT ?';
     params.push(limit);
-    return this.db.prepare(sql).all(...params) as ObservationEntry[];
+    return (this.db.prepare(sql).all(...params) as any[]).map(r => this.rowToEntry(r as any));
   }
 
   search(query: string, limit = 50): ObservationEntry[] {
-    return this.db.prepare(`
+    return (this.db.prepare(`
       SELECT o.* FROM observations o
       JOIN observations_fts f ON o.rowid = f.rowid
       WHERE observations_fts MATCH ?
       ORDER BY o.timestamp DESC LIMIT ?
-    `).all(query, limit) as ObservationEntry[];
+    `).all(query, limit) as any[]).map(r => this.rowToEntry(r as any));
   }
 
   getStats(sinceMs = 3600_000): Record<AgentId, { total: number; failures: number; decisions: number }> {

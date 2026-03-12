@@ -10,6 +10,7 @@ import { desktopPlugins } from './desktop';
 import { notionPlugins } from './notion';
 import { agentPlugins } from './agent';
 import { rulePlugins } from './rule';
+import { graphragPlugins } from './graphrag';
 
 /** All built-in directive plugins as a flat array, ready for DirectiveRegistry.registerAll() */
 export const allDirectivePlugins: DirectivePlugin[] = [
@@ -24,6 +25,7 @@ export const allDirectivePlugins: DirectivePlugin[] = [
   ...notionPlugins,
   ...agentPlugins,
   ...rulePlugins,
+  ...graphragPlugins,
 ];
 
 // Re-export individual plugin arrays for selective registration
@@ -38,3 +40,4 @@ export { desktopPlugins } from './desktop';
 export { notionPlugins } from './notion';
 export { agentPlugins } from './agent';
 export { rulePlugins } from './rule';
+export { graphragPlugins } from './graphrag';

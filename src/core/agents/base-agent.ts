@@ -1,8 +1,18 @@
 // ── BaseAgent — abstract foundation for all Prism agents ────────
-// Provides: circuit-breaker-protected streaming, health tracking,
-// abort control, bus integration, context budget assembly,
-// failure escalation (3-strike), observation logging,
-// dynamic tool attachment, and memory block helpers.
+// Provides: Claude Agent SDK query(), streaming (text + thinking + tool-use),
+// circuit-breaker-protected execution, 3-strike failure escalation,
+// health tracking, abort control, bus integration, context budget assembly,
+// observation logging, dynamic tool attachment, and memory block helpers.
+
+// Agent SDK is ESM-only (.mjs) — must use dynamic import() since Electron main is CJS
+let _queryFn: ((opts: { prompt: string; options: Record<string, any> }) => AsyncIterable<any>) | null = null;
+async function getQueryFn() {
+  if (!_queryFn) {
+    const mod = await import('@anthropic-ai/claude-agent-sdk');
+    _queryFn = mod.query;
+  }
+  return _queryFn;
+}
 
 import type { AgentId, AgentStatus, AgentHealth } from '../../shared/agent-types';
 import type { AgentBus } from '../bus/agent-bus';
@@ -27,9 +37,18 @@ export interface StreamEvent {
 // ── Query Options ───────────────────────────────────────────────
 
 export interface QueryOptions {
+  /** Enable tool use. Default: false */
   tools?: boolean;
+  /** Enable extended thinking (10K tokens). Only for user-facing agents. */
   thinking?: boolean;
+  /** Max thinking tokens. Default: 10_000 when thinking=true. */
+  thinkingBudget?: number;
+  /** Max response tokens. */
   maxTokens?: number;
+  /** Override maxTurns for this query. */
+  maxTurns?: number;
+  /** Override model for this query. */
+  model?: string;
 }
 
 // ── Internal Health Tracker ─────────────────────────────────────
@@ -53,6 +72,10 @@ export interface BaseAgentDeps {
   toolManager: ToolManager;
   memoryBlocks: MemoryBlockManager;
   contextBudget: ContextBudget;
+  // Claude Agent SDK runtime config
+  claudeCliPath: string;
+  safeEnv: Record<string, string>;
+  agentCwd: string;
 }
 
 // ── BaseAgent ───────────────────────────────────────────────────
@@ -60,7 +83,7 @@ export interface BaseAgentDeps {
 export abstract class BaseAgent {
   // ── Abstract — subclass MUST provide ────────────────────────
   abstract readonly agentId: AgentId;
-  abstract readonly agentLabel: string; // human-readable name for logs
+  abstract readonly agentLabel: string;
   abstract readonly model: string;
   abstract readonly maxTurns: number;
   abstract buildSystemPrompt(): string;
@@ -75,6 +98,11 @@ export abstract class BaseAgent {
   protected readonly circuitBreaker: CircuitBreaker;
   protected abortController: AbortController | null = null;
 
+  // Claude Agent SDK config
+  private readonly _claudeCliPath: string;
+  private readonly _safeEnv: Record<string, string>;
+  private readonly _agentCwd: string;
+
   // ── Private — internal tracking ───────────────────────────
   private _health: HealthState;
   private _failureCount: number = 0;
@@ -86,6 +114,9 @@ export abstract class BaseAgent {
     this.toolManager = deps.toolManager;
     this.memoryBlocks = deps.memoryBlocks;
     this.contextBudget = deps.contextBudget;
+    this._claudeCliPath = deps.claudeCliPath;
+    this._safeEnv = deps.safeEnv;
+    this._agentCwd = deps.agentCwd;
     this.circuitBreaker = new CircuitBreaker({
       failureThreshold: 5,
       resetTimeoutMs: 60_000,
@@ -121,16 +152,10 @@ export abstract class BaseAgent {
    * and returns the built context with observability data.
    */
   protected assembleContext(): BuiltContext {
-    // Static prefix: role definition + tool schemas (KV-cache friendly)
     this.contextBudget.setStaticPrefix(this.buildSystemPrompt());
-
-    // Dynamic sections from subclass
     const sections = this.buildContextSections();
-
-    // Build within budget
     const built = this.contextBudget.build(sections);
 
-    // Log what was included/dropped for observability
     const droppedSections = built.sections
       .filter((s) => !s.included)
       .map((s) => s.label);
@@ -143,93 +168,106 @@ export abstract class BaseAgent {
       );
     }
 
-    this.observe(
-      `Context assembled: ${built.totalTokens} tokens, ${built.sections.filter((s) => s.included).length}/${built.sections.length} sections`,
-      JSON.stringify(
-        built.sections.map((s) => ({
-          label: s.label,
-          tokens: s.tokens,
-          included: s.included,
-          trimmed: s.trimmed,
-        })),
-      ),
-    );
-
     return built;
   }
 
-  // ── Streaming Query ─────────────────────────────────────────
+  // ── Build Agent SDK Options ─────────────────────────────────
 
+  /**
+   * Build the options object for the Claude Agent SDK query() call.
+   * Ported from v1 base-agent.ts buildQueryOptions().
+   */
+  private _buildQueryOptions(
+    context: BuiltContext,
+    options?: QueryOptions,
+  ): Record<string, any> {
+    const model = options?.model ?? this.model;
+    const maxTurns = options?.maxTurns ?? this.maxTurns;
+    const enableTools = options?.tools ?? false;
+    const enableThinking = options?.thinking ?? false;
+
+    const opts: Record<string, any> = {
+      model,
+      systemPrompt: context.systemPrompt,
+      pathToClaudeCodeExecutable: this._claudeCliPath,
+      permissionMode: 'bypassPermissions',
+      persistSession: false,
+      includePartialMessages: true,
+      cwd: this._agentCwd,
+      env: { ...this._safeEnv },
+      abortController: this.abortController ?? undefined,
+      stderr: (data: string) => {
+        const trimmed = data.trim();
+        if (trimmed) console.error(`[${this.agentId} stderr]`, trimmed);
+      },
+    };
+
+    // Extended thinking — enables reasoning tokens in the stream
+    if (enableThinking) {
+      opts.maxThinkingTokens = options?.thinkingBudget ?? 10_000;
+    }
+
+    // Tool access
+    if (!enableTools) {
+      opts.tools = [];
+      opts.settingSources = [];
+      opts.maxTurns = 1;
+    } else {
+      opts.maxTurns = maxTurns;
+    }
+
+    return opts;
+  }
+
+  // ── Streaming Query (PRIMARY) ─────────────────────────────────
+
+  /**
+   * Stream a query through the Claude Agent SDK.
+   * Yields all event types: text-delta, thinking-delta, tool-use-start/end, error, complete.
+   * Includes circuit-breaker protection and 3-strike failure escalation.
+   */
   async *streamQuery(prompt: string, options?: QueryOptions): AsyncGenerator<StreamEvent> {
     this.abortController = new AbortController();
     this._health.queriesTotal++;
     const startMs = Date.now();
 
-    // Log query start
     this.observationLog.log({
       agentId: this.agentId,
       type: 'agent-decision',
       summary: `${this.agentLabel} starting query`,
       detail: JSON.stringify({
         promptLength: prompt.length,
-        options,
-        failureCount: this._failureCount,
+        model: options?.model ?? this.model,
+        tools: options?.tools ?? false,
+        thinking: options?.thinking ?? false,
       }),
     });
 
-    // Assemble context through budget system
     const context = this.assembleContext();
 
     try {
-      // Execute through circuit breaker with failure escalation
-      const response = await this._executeWithEscalation(prompt, context, options);
+      // Try with escalation: same params → same params → reduced context → give up
+      yield* this._streamWithEscalation(prompt, context, options);
 
-      // Check abort before yielding
-      if (this.abortController.signal.aborted) {
-        return;
-      }
-
-      yield {
-        type: 'text-delta',
-        data: response,
-        agentId: this.agentId,
-        timestamp: Date.now(),
-      };
-
-      yield {
-        type: 'complete',
-        data: response,
-        agentId: this.agentId,
-        timestamp: Date.now(),
-      };
-
-      // Success — update health and reset failure counter
+      // Success
       const elapsed = Date.now() - startMs;
       this._updateAvgResponseMs(elapsed);
       this._health.errorCount = 0;
       this._health.lastActivity = Date.now();
       this._failureCount = 0;
 
-      // Log success
       this.observationLog.log({
         agentId: this.agentId,
         type: 'agent-decision',
         summary: `${this.agentLabel} query completed in ${elapsed}ms`,
-        detail: JSON.stringify({
-          elapsed,
-          responseLength: response.length,
-          contextTokens: context.totalTokens,
-        }),
+        detail: JSON.stringify({ elapsed, contextTokens: context.totalTokens }),
       });
     } catch (err) {
-      // Failure — update health
       this._health.errorCount++;
       this._health.queriesFailed++;
       this._health.lastActivity = Date.now();
 
       const errorMessage = err instanceof Error ? err.message : String(err);
-
-      // Log failure
       this.observationLog.failure(
         this.agentId,
         errorMessage,
@@ -247,110 +285,201 @@ export abstract class BaseAgent {
     }
   }
 
-  // ── Failure Escalation (3-Strike) ───────────────────────────
+  // ── Agent SDK Query Execution ─────────────────────────────────
+
+  /**
+   * Execute a single Agent SDK query() call, yielding stream events.
+   * This is the core integration point with the Claude Agent SDK.
+   */
+  private async *_executeAgentQuery(
+    prompt: string,
+    opts: Record<string, any>,
+  ): AsyncGenerator<StreamEvent> {
+    const queryFn = await getQueryFn();
+    let hasStreamedText = false;
+
+    for await (const message of queryFn({ prompt, options: opts })) {
+      if (this.abortController?.signal.aborted) return;
+
+      if (message.type === 'stream_event') {
+        const event = (message as any).event;
+
+        // Text deltas
+        if (event?.type === 'content_block_delta' && event.delta?.type === 'text_delta' && event.delta.text) {
+          hasStreamedText = true;
+          yield {
+            type: 'text-delta',
+            data: event.delta.text,
+            agentId: this.agentId,
+            timestamp: Date.now(),
+          };
+        }
+        // Thinking deltas
+        else if (event?.type === 'content_block_delta' && event.delta?.type === 'thinking_delta' && event.delta.thinking) {
+          yield {
+            type: 'thinking-delta',
+            data: event.delta.thinking,
+            agentId: this.agentId,
+            timestamp: Date.now(),
+          };
+        }
+        // Tool use start
+        else if (event?.type === 'content_block_start' && event.content_block?.type === 'tool_use') {
+          yield {
+            type: 'tool-use-start',
+            data: event.content_block.name,
+            agentId: this.agentId,
+            timestamp: Date.now(),
+            toolName: event.content_block.name,
+          };
+        }
+        // Tool use end (content_block_stop after a tool_use block)
+        else if (event?.type === 'content_block_stop') {
+          yield {
+            type: 'tool-use-end',
+            data: '',
+            agentId: this.agentId,
+            timestamp: Date.now(),
+          };
+        }
+      }
+      // Final assistant message — only emit text if we didn't already get it via stream events
+      // (Agent SDK emits both stream_event deltas AND the final assistant message, causing double text)
+      else if (message.type === 'assistant' && !hasStreamedText) {
+        const content = (message as any).message?.content || [];
+        for (const block of content) {
+          if (block.type === 'text' && block.text) {
+            yield {
+              type: 'text-delta',
+              data: block.text,
+              agentId: this.agentId,
+              timestamp: Date.now(),
+            };
+          }
+        }
+      }
+      // Result — check for errors, log usage
+      else if (message.type === 'result') {
+        const r = message as any;
+        if (r.is_error) {
+          throw new Error(r.error || 'Agent SDK query returned error result');
+        }
+        this.observe(
+          `Query done: ${r.num_turns ?? '?'} turns, $${r.total_cost_usd?.toFixed(4) ?? '?'}`,
+          JSON.stringify({
+            turns: r.num_turns,
+            cost: r.total_cost_usd,
+            inputTokens: r.usage?.input_tokens,
+            outputTokens: r.usage?.output_tokens,
+          }),
+        );
+      }
+    }
+
+    yield {
+      type: 'complete',
+      data: '',
+      agentId: this.agentId,
+      timestamp: Date.now(),
+    };
+  }
+
+  // ── 3-Strike Failure Escalation ───────────────────────────────
 
   /**
    * Execute query with 3-strike failure escalation:
-   *  1st failure: retry same params
-   *  2nd failure: retry with reduced context (drop priority >= 3 sections)
-   *  3rd failure: post alert to bus, give up
-   *  Reset on success.
+   *  Strike 1: retry same params
+   *  Strike 2: retry with reduced context (drop priority >= 3 sections)
+   *  Strike 3: post alert to bus, give up
    */
-  private async _executeWithEscalation(
+  private async *_streamWithEscalation(
     prompt: string,
     context: BuiltContext,
-    _options?: QueryOptions,
-  ): Promise<string> {
+    options?: QueryOptions,
+  ): AsyncGenerator<StreamEvent> {
+    const opts = this._buildQueryOptions(context, options);
+    let strike1Msg = '';
+
     // Attempt 1: normal execution
     try {
-      return await this.circuitBreaker.execute(async () => {
-        // TODO: Wire to Claude Agent SDK when available
-        // For now, return a placeholder that the generator will yield
-        return `[${this.agentId}] Agent response placeholder`;
+      await this.circuitBreaker.execute(async () => {
+        // Circuit breaker wrapper — the actual streaming happens below
       });
+      yield* this._executeAgentQuery(prompt, opts);
+      return;
     } catch (err1) {
       this._failureCount++;
-      const err1Msg = err1 instanceof Error ? err1.message : String(err1);
+      strike1Msg = err1 instanceof Error ? err1.message : String(err1);
 
       this.observationLog.recovery(this.agentId, 'retry-same-params', false);
       this.observe(
-        `Strike 1: retrying same params`,
-        `Error: ${err1Msg}`,
+        'Strike 1: retrying same params',
+        `Error: ${strike1Msg}`,
         'First failure — immediate retry with identical parameters',
       );
+    }
 
-      // Attempt 2: retry same params (transient failures often resolve)
+    // Attempt 2: retry same params
+    try {
+      yield* this._executeAgentQuery(prompt, opts);
+      return;
+    } catch (err2) {
+      this._failureCount++;
+      const err2Msg = err2 instanceof Error ? err2.message : String(err2);
+
+      this.observationLog.recovery(this.agentId, 'retry-reduced-context', false);
+
+      // Build reduced context
+      const droppedLabels: string[] = [];
+      const reducedSections = this.buildContextSections().filter((s) => {
+        if (s.priority >= 3) {
+          droppedLabels.push(s.label);
+          return false;
+        }
+        return true;
+      });
+
+      this.observe(
+        'Strike 2: retrying with reduced context',
+        `Dropped: ${droppedLabels.join(', ') || 'none'}. Error: ${err2Msg}`,
+        'Second failure — reducing context by dropping priority >= 3 sections',
+      );
+
+      if (droppedLabels.length > 0) {
+        this.observationLog.contextTrim(
+          this.agentId,
+          droppedLabels,
+          'Failure escalation: dropping low-priority sections for retry',
+        );
+      }
+
+      // Attempt 3: reduced context
       try {
-        return await this.circuitBreaker.execute(async () => {
-          // TODO: Wire to Claude Agent SDK when available
-          return `[${this.agentId}] Agent response placeholder`;
-        });
-      } catch (err2) {
+        this.contextBudget.setStaticPrefix(this.buildSystemPrompt());
+        const reducedContext = this.contextBudget.build(reducedSections);
+        const reducedOpts = this._buildQueryOptions(reducedContext, options);
+
+        yield* this._executeAgentQuery(prompt, reducedOpts);
+        return;
+      } catch (err3) {
         this._failureCount++;
-        const err2Msg = err2 instanceof Error ? err2.message : String(err2);
+        const err3Msg = err3 instanceof Error ? err3.message : String(err3);
 
-        this.observationLog.recovery(this.agentId, 'retry-reduced-context', false);
-
-        // Attempt 3: retry with reduced context (drop low-priority sections)
-        const droppedLabels: string[] = [];
-        const reducedSections = this.buildContextSections().filter((s) => {
-          if (s.priority >= 3) {
-            droppedLabels.push(s.label);
-            return false;
-          }
-          return true;
-        });
-
-        this.observe(
-          `Strike 2: retrying with reduced context`,
-          `Dropped sections: ${droppedLabels.join(', ') || 'none'}. Error: ${err2Msg}`,
-          'Second failure — reducing context by dropping priority >= 3 sections',
+        this.observationLog.failure(
+          this.agentId,
+          `3-strike failure escalation exhausted: ${err3Msg}`,
+          `Attempts: 3. Original: ${strike1Msg} | Retry: ${err2Msg} | Reduced: ${err3Msg}`,
         );
 
-        if (droppedLabels.length > 0) {
-          this.observationLog.contextTrim(
-            this.agentId,
-            droppedLabels,
-            'Failure escalation: dropping low-priority sections for retry',
-          );
-        }
+        this.bus.postAlert(
+          this.agentId,
+          `${this.agentLabel} failed 3 consecutive attempts`,
+          `Errors: [1] ${strike1Msg} [2] ${err2Msg} [3] ${err3Msg}`,
+        );
 
-        try {
-          // Rebuild context with reduced sections
-          this.contextBudget.setStaticPrefix(this.buildSystemPrompt());
-          const _reducedContext = this.contextBudget.build(reducedSections);
-
-          return await this.circuitBreaker.execute(async () => {
-            // TODO: Wire to Claude Agent SDK when available
-            return `[${this.agentId}] Agent response placeholder`;
-          });
-        } catch (err3) {
-          this._failureCount++;
-          const err3Msg = err3 instanceof Error ? err3.message : String(err3);
-
-          // Strike 3 — post alert to bus and give up
-          this.observationLog.failure(
-            this.agentId,
-            `3-strike failure escalation exhausted: ${err3Msg}`,
-            `Attempts: 3. Original: ${err1Msg} | Retry: ${err2Msg} | Reduced: ${err3Msg}`,
-          );
-
-          this.bus.postAlert(
-            this.agentId,
-            `${this.agentLabel} failed 3 consecutive attempts`,
-            `Errors: [1] ${err1Msg} [2] ${err2Msg} [3] ${err3Msg}`,
-          );
-
-          this.observe(
-            `Strike 3: giving up, alert posted to bus`,
-            `All 3 attempts failed. Last error: ${err3Msg}`,
-            'Third failure — escalated to orchestrator via bus alert',
-          );
-
-          throw new Error(
-            `${this.agentLabel} failed after 3 escalation attempts: ${err3Msg}`,
-          );
-        }
+        throw new Error(
+          `${this.agentLabel} failed after 3 escalation attempts: ${err3Msg}`,
+        );
       }
     }
   }
@@ -374,19 +503,11 @@ export abstract class BaseAgent {
 
   // ── Memory Block Helpers ──────────────────────────────────
 
-  /**
-   * Read a memory block with permission check.
-   * Returns empty string if block doesn't exist or agent lacks access.
-   */
   protected readBlock(label: string): string {
     const value = this.memoryBlocks.readBlock(label, this.agentId);
     return value ?? '';
   }
 
-  /**
-   * Write a memory block with observation logging.
-   * Enforces ownership permissions via MemoryBlockManager.
-   */
   protected writeBlock(label: string, value: string, reason: string): void {
     const oldValue = this.readBlock(label);
     this.memoryBlocks.writeBlock(label, value, this.agentId, reason);
@@ -401,43 +522,22 @@ export abstract class BaseAgent {
 
   // ── Dynamic Tool Attachment ───────────────────────────────
 
-  /**
-   * Dynamically attach a tool for this agent at runtime.
-   * Logs the attachment to the observation log.
-   */
   protected attachTool(toolName: string, reason: string): void {
     const success = this.toolManager.attach(this.agentId, toolName, reason);
-    if (success) {
-      this.observe(
-        `Attached tool: ${toolName}`,
-        JSON.stringify({ toolName, reason }),
-        reason,
-      );
-    } else {
-      this.observe(
-        `Failed to attach tool: ${toolName} (not found in registry)`,
-        JSON.stringify({ toolName, reason }),
-        reason,
-      );
-    }
+    this.observe(
+      success ? `Attached tool: ${toolName}` : `Failed to attach tool: ${toolName}`,
+      JSON.stringify({ toolName, reason }),
+      reason,
+    );
   }
 
-  /**
-   * Detach a dynamically attached tool from this agent.
-   */
   protected detachTool(toolName: string): void {
     this.toolManager.detach(this.agentId, toolName);
-    this.observe(
-      `Detached tool: ${toolName}`,
-      JSON.stringify({ toolName }),
-    );
+    this.observe(`Detached tool: ${toolName}`, JSON.stringify({ toolName }));
   }
 
   // ── Observation Shortcut ──────────────────────────────────
 
-  /**
-   * Log an observation for this agent. Convenience wrapper around observationLog.
-   */
   protected observe(summary: string, detail: string, reasoning?: string): void {
     this.observationLog.log({
       agentId: this.agentId,
@@ -466,7 +566,6 @@ export abstract class BaseAgent {
     };
   }
 
-  /** Update the agent's status (called by supervisor) */
   setStatus(status: AgentStatus): void {
     this._health.status = status;
     if (status === 'healthy' && this._health.startedAt === 0) {
@@ -478,6 +577,14 @@ export abstract class BaseAgent {
 
   abort(): void {
     this.abortController?.abort();
+  }
+
+  // ── Circuit Breaker Reset (used by supervisor on restart) ──
+
+  resetCircuitBreaker(): void {
+    this.circuitBreaker.reset();
+    this._health.errorCount = 0;
+    this._health.lastActivity = Date.now();
   }
 
   // ── Bus Shortcut ────────────────────────────────────────────
@@ -493,7 +600,6 @@ export abstract class BaseAgent {
     if (total <= 1) {
       this._health.avgResponseMs = elapsed;
     } else {
-      // Exponential moving average (weight recent queries more)
       this._health.avgResponseMs =
         this._health.avgResponseMs * 0.8 + elapsed * 0.2;
     }

@@ -64,10 +64,8 @@ export function useBoot({
       }
 
       if (!hasDeepgram) {
-        setAuthMessage('Deepgram API key not set. Configure in Settings.');
-        setNeedsSetup(true);
-        setView('settings');
-        return;
+        setAuthMessage('Deepgram API key not set. Configure in Settings for live transcription.');
+        // Don't force settings — app is still usable for chat without Deepgram
       }
 
       setIsReady(true);
@@ -110,29 +108,47 @@ export function useBoot({
 
       // Step 4: Start Deepgram
       console.log('[Prism v2] boot() step 4: starting Deepgram');
+      let deepgramOk = false;
       try {
-        await window.prism.audio.start();
+        const dgResult = await window.prism.audio.start() as { success?: boolean; error?: string } | undefined;
+        if (dgResult && dgResult.success === false) {
+          console.warn('[Prism v2] Deepgram not available:', dgResult.error);
+          if (!hasDeepgram) {
+            // Expected — no API key
+          } else {
+            pushError(`Deepgram: ${dgResult.error || 'connection failed'}`);
+          }
+        } else {
+          deepgramOk = true;
+        }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : 'Unknown error';
         console.error('[Prism v2] Deepgram start failed:', msg);
         pushError(`Deepgram start failed: ${msg}`);
       }
 
-      // Step 5: Start audio capture
-      console.log('[Prism v2] boot() step 5: starting audio capture');
-      try {
-        const { createAudioCapture } = await import('../lib/audio');
-        const selectedMic = (settings as { selectedMicDeviceId?: string }).selectedMicDeviceId;
-        const capture = await createAudioCapture(
-          (buffer) => { window.prism.audio.sendData(buffer); },
-          selectedMic || undefined
-        );
-        capture.start();
-        audioRef.current = capture;
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Unknown error';
-        console.error('[Prism v2] Audio capture failed:', msg);
-        pushError(`Audio capture failed: ${msg}`);
+      // Step 5: Start audio capture (only if Deepgram connected)
+      if (deepgramOk) {
+        console.log('[Prism v2] boot() step 5: starting audio capture');
+        try {
+          const { createAudioCapture } = await import('../lib/audio');
+          const selectedMic = (settings as { selectedMicDeviceId?: string }).selectedMicDeviceId;
+          const capture = await createAudioCapture(
+            (buffer) => { window.prism.audio.sendData(buffer); },
+            selectedMic || undefined
+          );
+          capture.start();
+          audioRef.current = capture;
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : 'Unknown error';
+          console.error('[Prism v2] Audio capture failed:', msg);
+          pushError(`Audio capture failed: ${msg}`);
+        }
+        startAnalysisInterval();
+        setIsListening(true);
+      } else {
+        console.log('[Prism v2] Skipping audio capture — Deepgram not available');
+        setIsListening(false);
       }
 
       // Step 6: Check vision status
@@ -141,9 +157,7 @@ export function useBoot({
         setVisionActive(!!visionStatus?.active);
       } catch { /* vision may not be available */ }
 
-      startAnalysisInterval();
       setSessionStartTime(Date.now());
-      setIsListening(true);
       console.log('[Prism v2] boot() completed');
     } catch (bootErr) {
       console.error('[Prism v2] boot() CRASHED:', bootErr);

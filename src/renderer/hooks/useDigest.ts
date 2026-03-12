@@ -48,11 +48,14 @@ export function useDigest({
   const lastDigestedCountRef = useRef(0);
 
   // v2: Subscribe to digest completion events
+  // ipc-bridge broadcasts { digest, sessionId, contextUpdates, timestamp }
+  // on success, or { error } on failure.
   useEffect(() => {
     const dispose = window.prism.digest.onComplete((data: unknown) => {
-      const d = data as { text?: string; error?: string };
-      if (d.text) {
-        setDigestText(d.text);
+      const d = data as { digest?: string; text?: string; error?: string };
+      const digestContent = d.digest ?? d.text;
+      if (digestContent) {
+        setDigestText(digestContent);
         setIsDigesting(false);
         addSuggestion('Digest generated successfully.');
       } else if (d.error) {
@@ -91,12 +94,25 @@ export function useDigest({
       .map((s, i) => `[Insight ${i + 1}]\n${s}`)
       .join('\n\n');
 
-    // Step 1: Generate digest via chat
+    // Step 1: Generate digest via Summary Agent
     try {
-      const result = await window.prism.chat.send({
-        text: `[DIGEST REQUEST]\nGenerate a comprehensive session digest.\n\nTranscript:\n${fullTranscript.substring(0, 8000)}\n\nInsights:\n${conversationLog.substring(0, 4000)}`,
-      });
-      const digest = typeof result === 'string' ? result : (result as { text?: string })?.text || '';
+      const result = await window.prism.digest.generate(
+        fullTranscript.substring(0, 8000),
+        conversationLog.substring(0, 4000),
+      );
+      // IPC returns { success, response: DigestResult | null }
+      // DigestResult has a .rawText field with the markdown string
+      let digest = '';
+      if (typeof result === 'string') {
+        digest = result;
+      } else if (result && typeof result === 'object') {
+        const r = result as { response?: { rawText?: string } | string | null; success?: boolean };
+        if (typeof r.response === 'string') {
+          digest = r.response;
+        } else if (r.response && typeof r.response === 'object' && r.response.rawText) {
+          digest = r.response.rawText;
+        }
+      }
       setDigestText(digest);
       updateStep(0, { status: 'done', detail: `${digest.length} chars` });
 
@@ -139,9 +155,7 @@ export function useDigest({
         .map((e) => `[${new Date(e.timestamp).toLocaleTimeString()}] ${e.speaker}: ${e.text}`)
         .join('\n');
 
-      await window.prism.chat.send({
-        text: `[BACKGROUND DIGEST]\n${fullTranscript.substring(0, 6000)}`,
-      });
+      await window.prism.digest.generate(fullTranscript.substring(0, 6000));
 
       lastBgDigestRef.current = Date.now();
       lastDigestedCountRef.current = transcriptSnapshot.filter((e) => e.isFinal).length;
@@ -156,7 +170,7 @@ export function useDigest({
     } finally {
       bgDigestBusyRef.current = false;
     }
-  }, [getView, getTranscriptSnapshot, getSuggestionsSnapshot]);
+  }, [getView, getTranscriptSnapshot]);
 
   // Auto-digest interval
   useEffect(() => {
@@ -174,16 +188,22 @@ export function useDigest({
     return () => clearInterval(interval);
   }, [runBackgroundDigest, getTranscriptSnapshot]);
 
-  // Sync to Notion (v2 stub — will be wired through directives)
+  // Sync digest to Notion via Chat Agent directive
   const syncToNotion = useCallback(async () => {
-    if (isSyncing) return;
+    if (isSyncing || !digestText) return;
     setIsSyncing(true);
     try {
-      addSuggestion('Notion sync requested — will be routed through directive system.');
+      await window.prism.chat.send({
+        text: `NOTION UPDATE: Session Digest\n\n${digestText}`,
+      });
+      addSuggestion('Digest synced to Notion.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Notion sync failed';
+      pushError(msg);
     } finally {
       setIsSyncing(false);
     }
-  }, [isSyncing, addSuggestion]);
+  }, [isSyncing, digestText, addSuggestion, pushError]);
 
   return {
     digestText, setDigestText,

@@ -8,10 +8,82 @@
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import type { CortexInsight, CortexHypothesis, CortexInsightType } from '../../shared/types';
-import { Loader2, RefreshCw, ChevronDown, ChevronRight, AlertCircle } from 'lucide-react';
+import { Loader2, AlertCircle } from 'lucide-react';
 
 interface Props {
-  onBack: () => void;
+  onBack?: () => void;
+}
+
+// ── MemoryRecord → domain type parsers ───────────────────────
+// The IPC handlers (cortex:getInsights, cortex:getHypotheses) return
+// MemoryRecord[] from PersistentStore.getByCategory(). The actual
+// CortexInsight/CortexHypothesis is serialized JSON inside the `value` field.
+// We must parse it safely to avoid crashes.
+
+interface MemoryRecord {
+  id: number;
+  category: string;
+  key: string;
+  value: string;
+  source: string | null;
+  confidence: number;
+  createdAt: number;
+  updatedAt: number;
+  accessedAt: number | null;
+  accessCount: number;
+}
+
+function isMemoryRecord(obj: unknown): obj is MemoryRecord {
+  return (
+    typeof obj === 'object' &&
+    obj !== null &&
+    'value' in obj &&
+    'category' in obj &&
+    'key' in obj &&
+    typeof (obj as MemoryRecord).value === 'string'
+  );
+}
+
+function parseInsight(raw: unknown): CortexInsight | null {
+  try {
+    if (!raw || typeof raw !== 'object') return null;
+    // If it's already a CortexInsight (has .type, .title, .reasoning)
+    const candidate = raw as Record<string, unknown>;
+    if (candidate.type && candidate.title && candidate.reasoning) {
+      return raw as CortexInsight;
+    }
+    // If it's a MemoryRecord, parse the value field
+    if (isMemoryRecord(raw)) {
+      const parsed = JSON.parse(raw.value);
+      if (parsed && typeof parsed === 'object' && parsed.type && parsed.title) {
+        return parsed as CortexInsight;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function parseHypothesis(raw: unknown): CortexHypothesis | null {
+  try {
+    if (!raw || typeof raw !== 'object') return null;
+    // If it's already a CortexHypothesis (has .status, .evidence_for)
+    const candidate = raw as Record<string, unknown>;
+    if (candidate.status && Array.isArray(candidate.evidence_for)) {
+      return raw as CortexHypothesis;
+    }
+    // If it's a MemoryRecord, parse the value field
+    if (isMemoryRecord(raw)) {
+      const parsed = JSON.parse(raw.value);
+      if (parsed && typeof parsed === 'object' && parsed.status) {
+        return parsed as CortexHypothesis;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 // ── Insight type config -- warm Cowork palette ──────────────
@@ -63,66 +135,117 @@ export default function CortexView({ onBack }: Props) {
   const [selectedHyp, setSelectedHyp] = useState<CortexHypothesis | null>(null);
   const [typeFilter, setTypeFilter] = useState<CortexInsightType | 'all'>('all');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [lastRun, setLastRun] = useState<number | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [staleSkips, setStaleSkips] = useState(0);
   const detailRef = useRef<HTMLDivElement>(null);
+  const mountedRef = useRef(true);
 
-  // Use the cortex IPC API (may be memory agent in v2, but cortex namespace is preserved)
-  const cortexApi = (window as any).prism.cortex;
+  // Use the cortex IPC API (memory agent in v2, cortex namespace preserved for UI)
+  const cortexApi = window.prism?.cortex;
 
   const loadData = useCallback(async () => {
-    if (!cortexApi) return;
+    if (!cortexApi) {
+      if (mountedRef.current) setIsLoading(false);
+      return;
+    }
     try {
       const [insightsData, hypsData, statsData] = await Promise.all([
-        cortexApi.getInsights?.(50) || [],
-        cortexApi.getHypotheses?.() || [],
-        cortexApi.getStats?.() || null,
+        cortexApi.getInsights(50),
+        cortexApi.getHypotheses(),
+        cortexApi.getStats(),
       ]);
-      setInsights(insightsData || []);
-      setHypotheses(hypsData || []);
-      if (statsData) { setStats(statsData); setLastRun(statsData.last_run); }
+      if (!mountedRef.current) return;
+
+      // Parse MemoryRecord[] → CortexInsight[] (value field contains JSON)
+      const rawInsights = Array.isArray(insightsData) ? insightsData : [];
+      const parsedInsights = rawInsights
+        .map((r: unknown) => parseInsight(r))
+        .filter((i): i is CortexInsight => i !== null);
+      setInsights(parsedInsights);
+
+      // Parse MemoryRecord[] → CortexHypothesis[] (value field contains JSON)
+      const rawHyps = Array.isArray(hypsData) ? hypsData : [];
+      const parsedHyps = rawHyps
+        .map((r: unknown) => parseHypothesis(r))
+        .filter((h): h is CortexHypothesis => h !== null);
+      setHypotheses(parsedHyps);
+
+      if (statsData) {
+        const s = statsData as { total_insights: number; total_hypotheses: number; total_analysis_runs: number; last_run?: number | null };
+        setStats(s);
+        if (s.last_run) setLastRun(s.last_run);
+      }
     } catch (err) {
       console.error('[CortexView] Failed to load data:', err);
+    } finally {
+      if (mountedRef.current) setIsLoading(false);
     }
-  }, []);
+  }, [cortexApi]);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  // Cleanup mountedRef on unmount
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   useEffect(() => {
     if (!cortexApi) return;
     const disposers: (() => void)[] = [];
-    if (cortexApi.onNewInsight) disposers.push(cortexApi.onNewInsight((insight: CortexInsight) => setInsights((prev) => [insight, ...prev])));
-    if (cortexApi.onHypothesisUpdate) disposers.push(cortexApi.onHypothesisUpdate((hyp: CortexHypothesis) => {
-      setHypotheses((prev) => {
-        const idx = prev.findIndex((h) => h.id === hyp.id);
-        if (idx >= 0) { const next = [...prev]; next[idx] = hyp; return next; }
-        return [hyp, ...prev];
-      });
+    disposers.push(cortexApi.onNewInsight((raw: unknown) => {
+      if (!mountedRef.current) return;
+      const insight = parseInsight(raw);
+      if (insight) {
+        setInsights((prev) => [insight, ...prev]);
+      }
     }));
-    if (cortexApi.onAnalysisStatus) disposers.push(cortexApi.onAnalysisStatus((status: any) => {
-      setIsAnalyzing(status.running);
+    disposers.push(cortexApi.onHypothesisUpdate((raw: unknown) => {
+      if (!mountedRef.current) return;
+      const hyp = parseHypothesis(raw);
+      if (hyp) {
+        setHypotheses((prev) => {
+          const idx = prev.findIndex((h) => h.id === hyp.id);
+          if (idx >= 0) { const next = [...prev]; next[idx] = hyp; return next; }
+          return [hyp, ...prev];
+        });
+        // Also update selectedHyp if it's the same hypothesis
+        setSelectedHyp((prev) => prev?.id === hyp.id ? hyp : prev);
+      }
+    }));
+    disposers.push(cortexApi.onAnalysisStatus((raw: unknown) => {
+      if (!mountedRef.current) return;
+      const status = raw as { running?: boolean; error?: string; last_run?: number; skipped?: boolean; stale_skips?: number; timestamp?: number };
+      if (typeof status.running === 'boolean') setIsAnalyzing(status.running);
       setAnalysisError(status.error || null);
       if (status.last_run) setLastRun(status.last_run);
+      if (status.timestamp) setLastRun(status.timestamp);
       if (status.skipped) setStaleSkips(status.stale_skips ?? 0);
       else if (!status.running && !status.skipped) setStaleSkips(0);
     }));
     return () => disposers.forEach((d) => d());
-  }, []);
+  }, [cortexApi]);
 
   useEffect(() => { if (detailRef.current) detailRef.current.scrollTop = 0; }, [selected, selectedHyp]);
 
   const handleTrigger = useCallback(async () => {
-    if (!cortexApi?.trigger) return;
+    if (!cortexApi) return;
     setIsAnalyzing(true);
     setAnalysisError(null);
     try {
-      const result = await cortexApi.trigger();
-      if (result.success) await loadData();
-    } catch (err: any) {
-      setAnalysisError(err?.message || 'Analysis failed');
+      const result = await cortexApi.trigger() as { success?: boolean; error?: string };
+      if (!mountedRef.current) return;
+      if (result?.success) await loadData();
+      else if (result?.error) setAnalysisError(result.error);
+    } catch (err: unknown) {
+      if (!mountedRef.current) return;
+      setAnalysisError(err instanceof Error ? err.message : 'Analysis failed');
+    } finally {
+      if (mountedRef.current) setIsAnalyzing(false);
     }
-  }, [loadData]);
+  }, [cortexApi, loadData]);
 
   const filteredInsights = typeFilter === 'all' ? insights : insights.filter((i) => i.type === typeFilter);
 
@@ -222,14 +345,22 @@ export default function CortexView({ onBack }: Props) {
         <div style={{ width: '38%', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '0.75rem', minHeight: 0 }}>
           <div className="flex-1 min-h-0 overflow-y-auto" style={{ paddingRight: '0.5rem' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-              {filteredInsights.length === 0 && (
+              {isLoading && (
+                <div className="flex items-center justify-center gap-2" style={{ padding: '2rem 0' }}>
+                  <Loader2 className="w-4 h-4 animate-spin" style={{ color: 'var(--text-tertiary)' }} />
+                  <span className="ai-text" style={{ fontSize: '0.8125rem', color: 'var(--text-tertiary)' }}>Loading insights...</span>
+                </div>
+              )}
+              {!isLoading && filteredInsights.length === 0 && (
                 <p className="ai-text" style={{ fontSize: '0.8125rem', color: 'var(--text-tertiary)', fontStyle: 'italic', textAlign: 'center', padding: '2rem 0' }}>
                   {insights.length === 0 ? 'No insights yet. The memory agent analyzes context every 10 minutes, or click "Trigger Analysis".' : 'No insights match this filter.'}
                 </p>
               )}
               {filteredInsights.map((insight) => {
-                const cfg = TYPE_CONFIG[insight.type];
+                const cfg = TYPE_CONFIG[insight.type] ?? TYPE_CONFIG.connection;
                 const isActive = selected?.id === insight.id;
+                const confidence = insight.reasoning?.confidence ?? 0;
+                const tags = insight.tags ?? [];
                 return (
                   <button
                     key={insight.id}
@@ -265,13 +396,13 @@ export default function CortexView({ onBack }: Props) {
                     <div className="flex items-center gap-2" style={{ marginTop: '0.375rem' }}>
                       {/* Confidence bar */}
                       <div style={{ width: '40px', height: '3px', borderRadius: '2px', background: 'var(--bg-tertiary)', overflow: 'hidden' }}>
-                        <div style={{ width: `${insight.reasoning.confidence * 100}%`, height: '100%', background: confidenceColor(insight.reasoning.confidence), borderRadius: '2px' }} />
+                        <div style={{ width: `${confidence * 100}%`, height: '100%', background: confidenceColor(confidence), borderRadius: '2px' }} />
                       </div>
-                      <span className="mono-text" style={{ fontSize: '0.5625rem', color: confidenceColor(insight.reasoning.confidence) }}>
-                        {confidenceLabel(insight.reasoning.confidence)}
+                      <span className="mono-text" style={{ fontSize: '0.5625rem', color: confidenceColor(confidence) }}>
+                        {confidenceLabel(confidence)}
                       </span>
-                      {insight.tags.length > 0 && (
-                        <span style={{ fontSize: '0.5625rem', color: 'var(--text-tertiary)' }}>{insight.tags.slice(0, 2).join(', ')}</span>
+                      {tags.length > 0 && (
+                        <span style={{ fontSize: '0.5625rem', color: 'var(--text-tertiary)' }}>{tags.slice(0, 2).join(', ')}</span>
                       )}
                     </div>
                   </button>
@@ -287,8 +418,10 @@ export default function CortexView({ onBack }: Props) {
                 </h4>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
                   {hypotheses.map((hyp) => {
-                    const hypCfg = HYP_STATUS[hyp.status] || HYP_STATUS.forming;
+                    const hypCfg = HYP_STATUS[hyp.status] ?? HYP_STATUS.forming;
                     const isActive = selectedHyp?.id === hyp.id;
+                    const evidenceFor = hyp.evidence_for ?? [];
+                    const evidenceAgainst = hyp.evidence_against ?? [];
                     return (
                       <button
                         key={hyp.id}
@@ -312,8 +445,8 @@ export default function CortexView({ onBack }: Props) {
                           {hyp.title}
                         </p>
                         <div className="flex items-center gap-2" style={{ marginTop: '0.25rem', fontSize: '0.5625rem', color: 'var(--text-tertiary)' }}>
-                          <span>{hyp.evidence_for.length} for</span>
-                          <span>{hyp.evidence_against.length} against</span>
+                          <span>{evidenceFor.length} for</span>
+                          <span>{evidenceAgainst.length} against</span>
                         </div>
                       </button>
                     );
@@ -335,16 +468,21 @@ export default function CortexView({ onBack }: Props) {
           )}
 
           {/* Insight detail */}
-          {selected && (
+          {selected && (() => {
+            const selCfg = TYPE_CONFIG[selected.type] ?? TYPE_CONFIG.connection;
+            const reasoning = selected.reasoning ?? { chain: [], observations: [], connections: [], alternatives_considered: [], confidence: 0, confidence_factors: [], trigger: '' };
+            const selTags = selected.tags ?? [];
+            const selMeta = selected.meta ?? { context_sources_used: [], total_data_points_analyzed: 0, context_window_minutes: 0, analysis_run_id: '' };
+            return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
                 <div className="flex items-center gap-2" style={{ marginBottom: '0.375rem' }}>
                   <span style={{
                     fontSize: '0.625rem', fontWeight: 600,
-                    color: TYPE_CONFIG[selected.type].color,
+                    color: selCfg.color,
                     textTransform: 'uppercase', letterSpacing: '0.03em',
                   }}>
-                    {TYPE_CONFIG[selected.type].label}
+                    {selCfg.label}
                   </span>
                   <span className="mono-text" style={{ fontSize: '0.625rem', color: 'var(--text-tertiary)' }}>
                     {new Date(selected.timestamp).toLocaleString()}
@@ -360,10 +498,11 @@ export default function CortexView({ onBack }: Props) {
               </p>
 
               {/* Reasoning chain */}
+              {reasoning.chain.length > 0 && (
               <div>
                 <SectionLabel>Reasoning Chain</SectionLabel>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
-                  {selected.reasoning.chain.map((step, i) => (
+                  {reasoning.chain.map((step, i) => (
                     <div key={i} className="flex items-start gap-2" style={{ fontSize: '0.75rem' }}>
                       <span className="mono-text" style={{ color: 'var(--accent-primary)', fontWeight: 600, width: '1.5rem', textAlign: 'right', flexShrink: 0 }}>{i + 1}.</span>
                       <span className="ai-text" style={{ color: 'var(--text-secondary)', lineHeight: 1.6 }}>{step}</span>
@@ -371,13 +510,14 @@ export default function CortexView({ onBack }: Props) {
                   ))}
                 </div>
               </div>
+              )}
 
               {/* Observations */}
-              {selected.reasoning.observations.length > 0 && (
+              {reasoning.observations.length > 0 && (
                 <div>
                   <SectionLabel>Observations</SectionLabel>
                   <ul style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', paddingLeft: '1rem', listStyle: 'disc' }}>
-                    {selected.reasoning.observations.map((obs, i) => (
+                    {reasoning.observations.map((obs, i) => (
                       <li key={i} style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>{obs}</li>
                     ))}
                   </ul>
@@ -385,11 +525,11 @@ export default function CortexView({ onBack }: Props) {
               )}
 
               {/* Connections */}
-              {selected.reasoning.connections.length > 0 && (
+              {reasoning.connections.length > 0 && (
                 <div>
                   <SectionLabel>Connections</SectionLabel>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
-                    {selected.reasoning.connections.map((conn, i) => (
+                    {reasoning.connections.map((conn, i) => (
                       <div key={i} className="prism-panel" style={{ padding: '0.5rem 0.75rem', fontSize: '0.75rem' }}>
                         <div className="flex items-center gap-2">
                           <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{conn.from}</span>
@@ -405,11 +545,11 @@ export default function CortexView({ onBack }: Props) {
               )}
 
               {/* Alternatives considered */}
-              {selected.reasoning.alternatives_considered.length > 0 && (
+              {reasoning.alternatives_considered.length > 0 && (
                 <div>
                   <SectionLabel>Alternatives Considered</SectionLabel>
                   <ul style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', paddingLeft: '1rem', listStyle: 'disc' }}>
-                    {selected.reasoning.alternatives_considered.map((alt, i) => (
+                    {reasoning.alternatives_considered.map((alt, i) => (
                       <li key={i} style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', lineHeight: 1.5 }}>{alt}</li>
                     ))}
                   </ul>
@@ -430,26 +570,26 @@ export default function CortexView({ onBack }: Props) {
               <div className="flex items-center gap-3">
                 <SectionLabel>Confidence</SectionLabel>
                 <div style={{ flex: 1, height: '4px', borderRadius: '2px', background: 'var(--bg-tertiary)', overflow: 'hidden' }}>
-                  <div style={{ width: `${selected.reasoning.confidence * 100}%`, height: '100%', background: confidenceColor(selected.reasoning.confidence), borderRadius: '2px', transition: 'width 0.3s' }} />
+                  <div style={{ width: `${reasoning.confidence * 100}%`, height: '100%', background: confidenceColor(reasoning.confidence), borderRadius: '2px', transition: 'width 0.3s' }} />
                 </div>
-                <span className="mono-text" style={{ fontSize: '0.75rem', fontWeight: 600, color: confidenceColor(selected.reasoning.confidence) }}>
-                  {Math.round(selected.reasoning.confidence * 100)}%
+                <span className="mono-text" style={{ fontSize: '0.75rem', fontWeight: 600, color: confidenceColor(reasoning.confidence) }}>
+                  {Math.round(reasoning.confidence * 100)}%
                 </span>
               </div>
 
               {/* Confidence factors */}
-              {selected.reasoning.confidence_factors.length > 0 && (
+              {reasoning.confidence_factors.length > 0 && (
                 <ul style={{ display: 'flex', flexDirection: 'column', gap: '0.125rem', paddingLeft: '1rem', listStyle: 'disc' }}>
-                  {selected.reasoning.confidence_factors.map((factor, i) => (
+                  {reasoning.confidence_factors.map((factor, i) => (
                     <li key={i} style={{ fontSize: '0.6875rem', color: 'var(--text-tertiary)' }}>{factor}</li>
                   ))}
                 </ul>
               )}
 
               {/* Tags */}
-              {selected.tags.length > 0 && (
+              {selTags.length > 0 && (
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  {selected.tags.map((tag) => (
+                  {selTags.map((tag) => (
                     <span key={tag} style={{
                       fontSize: '0.5625rem', padding: '0.125rem 0.5rem',
                       borderRadius: 'var(--radius-xl)',
@@ -461,24 +601,29 @@ export default function CortexView({ onBack }: Props) {
 
               {/* Meta */}
               <div className="mono-text" style={{ fontSize: '0.5625rem', color: 'var(--text-tertiary)', display: 'flex', gap: '1rem', paddingTop: '0.25rem' }}>
-                <span>Sources: {selected.meta.context_sources_used.join(', ')}</span>
-                <span>{selected.meta.total_data_points_analyzed} data points</span>
-                <span>{selected.meta.context_window_minutes}min window</span>
+                <span>Sources: {selMeta.context_sources_used.join(', ')}</span>
+                <span>{selMeta.total_data_points_analyzed} data points</span>
+                <span>{selMeta.context_window_minutes}min window</span>
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* Hypothesis detail */}
-          {selectedHyp && (
+          {selectedHyp && (() => {
+            const hypEvFor = selectedHyp.evidence_for ?? [];
+            const hypEvAgainst = selectedHyp.evidence_against ?? [];
+            const hypHistory = selectedHyp.history ?? [];
+            return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
                 <div className="flex items-center gap-2" style={{ marginBottom: '0.375rem' }}>
                   <span style={{
                     fontSize: '0.625rem', fontWeight: 600,
-                    color: HYP_STATUS[selectedHyp.status]?.color || 'var(--text-tertiary)',
+                    color: HYP_STATUS[selectedHyp.status]?.color ?? 'var(--text-tertiary)',
                     textTransform: 'uppercase', letterSpacing: '0.03em',
                   }}>
-                    {HYP_STATUS[selectedHyp.status]?.label || selectedHyp.status}
+                    {HYP_STATUS[selectedHyp.status]?.label ?? selectedHyp.status}
                   </span>
                 </div>
                 <h3 style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)', lineHeight: 1.4 }}>
@@ -487,11 +632,11 @@ export default function CortexView({ onBack }: Props) {
               </div>
 
               {/* Evidence for */}
-              {selectedHyp.evidence_for.length > 0 && (
+              {hypEvFor.length > 0 && (
                 <div>
-                  <SectionLabel>Evidence For ({selectedHyp.evidence_for.length})</SectionLabel>
+                  <SectionLabel>Evidence For ({hypEvFor.length})</SectionLabel>
                   <ul style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', paddingLeft: '1rem', listStyle: 'disc' }}>
-                    {selectedHyp.evidence_for.map((ev, i) => (
+                    {hypEvFor.map((ev, i) => (
                       <li key={i} style={{ fontSize: '0.75rem', color: 'var(--accent-success)', lineHeight: 1.5 }}>{ev}</li>
                     ))}
                   </ul>
@@ -499,11 +644,11 @@ export default function CortexView({ onBack }: Props) {
               )}
 
               {/* Evidence against */}
-              {selectedHyp.evidence_against.length > 0 && (
+              {hypEvAgainst.length > 0 && (
                 <div>
-                  <SectionLabel>Evidence Against ({selectedHyp.evidence_against.length})</SectionLabel>
+                  <SectionLabel>Evidence Against ({hypEvAgainst.length})</SectionLabel>
                   <ul style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', paddingLeft: '1rem', listStyle: 'disc' }}>
-                    {selectedHyp.evidence_against.map((ev, i) => (
+                    {hypEvAgainst.map((ev, i) => (
                       <li key={i} style={{ fontSize: '0.75rem', color: 'var(--accent-error)', lineHeight: 1.5 }}>{ev}</li>
                     ))}
                   </ul>
@@ -521,17 +666,17 @@ export default function CortexView({ onBack }: Props) {
               )}
 
               {/* Status history */}
-              {selectedHyp.history.length > 0 && (
+              {hypHistory.length > 0 && (
                 <div>
                   <SectionLabel>Status History</SectionLabel>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                    {selectedHyp.history.map((evt, i) => (
+                    {hypHistory.map((evt, i) => (
                       <div key={i} className="flex items-center gap-2" style={{ fontSize: '0.6875rem' }}>
                         <span className="mono-text" style={{ color: 'var(--text-tertiary)', whiteSpace: 'nowrap' }}>
                           {new Date(evt.timestamp).toLocaleString()}
                         </span>
-                        <span style={{ color: HYP_STATUS[evt.status]?.color || 'var(--text-tertiary)', fontWeight: 500 }}>
-                          {HYP_STATUS[evt.status]?.label || evt.status}
+                        <span style={{ color: HYP_STATUS[evt.status]?.color ?? 'var(--text-tertiary)', fontWeight: 500 }}>
+                          {HYP_STATUS[evt.status]?.label ?? evt.status}
                         </span>
                         <span style={{ color: 'var(--text-tertiary)' }}>{evt.reason}</span>
                       </div>
@@ -546,7 +691,8 @@ export default function CortexView({ onBack }: Props) {
                 <span>Updated: {new Date(selectedHyp.updated).toLocaleDateString()}</span>
               </div>
             </div>
-          )}
+            );
+          })()}
         </div>
       </div>
     </div>
