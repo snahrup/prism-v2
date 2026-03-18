@@ -642,6 +642,33 @@ contextBridge.exposeInMainWorld('prism', {
     getSignedUrl: () => ipcRenderer.invoke('elevenlabs:signed-url'),
   },
 
+  // ── Knowledge Hierarchy ────────────────────────────────────────────
+  knowledge: {
+    /** List knowledge items (optionally filtered by type or importance). */
+    items: (opts?: { type?: string; limit?: number; minImportance?: number }) =>
+      ipcRenderer.invoke('knowledge:items', opts),
+
+    /** Full-text search knowledge items. */
+    search: (query: string, limit?: number) =>
+      ipcRenderer.invoke('knowledge:search', query, limit),
+
+    /** List knowledge categories. */
+    categories: (opts?: { limit?: number }) =>
+      ipcRenderer.invoke('knowledge:categories', opts),
+
+    /** Get knowledge system stats. */
+    stats: () =>
+      ipcRenderer.invoke('knowledge:stats'),
+
+    /** Get current assembled context packets for all agents. */
+    packets: () =>
+      ipcRenderer.invoke('knowledge:packets'),
+
+    /** Get an agent's soul document. */
+    soul: (agentId: string) =>
+      ipcRenderer.invoke('knowledge:soul', agentId),
+  },
+
   // ── Global Events ────────────────────────────────────────────────
   global: {
     /** Subscribe to global mic mute toggle (Ctrl+Shift+M). */

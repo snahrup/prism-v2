@@ -486,6 +486,62 @@ export function initIpcBridge(
   });
 
   // ────────────────────────────────────────────────────────────────
+  // 11a. KNOWLEDGE HIERARCHY
+  // ────────────────────────────────────────────────────────────────
+
+  const knowledgeStore = (services as any).knowledgeStore;
+  const contextAssembler = (services as any).contextAssembler;
+
+  ipcMain.handle('knowledge:items', (_event, opts?: { type?: string; limit?: number; minImportance?: number }) => {
+    if (!knowledgeStore) return { items: [], total: 0 };
+    const limit = opts?.limit ?? 50;
+    if (opts?.type) return { items: knowledgeStore.listByType(opts.type, limit), total: 0 };
+    if (opts?.minImportance) return { items: knowledgeStore.listByImportance(opts.minImportance, limit), total: 0 };
+    return { items: knowledgeStore.listItems(limit), total: 0 };
+  });
+
+  ipcMain.handle('knowledge:search', (_event, query: string, limit = 20) => {
+    if (!knowledgeStore) return { items: [] };
+    return { items: knowledgeStore.searchItems(query, limit) };
+  });
+
+  ipcMain.handle('knowledge:categories', (_event, opts?: { limit?: number }) => {
+    if (!knowledgeStore) return { categories: [] };
+    return { categories: knowledgeStore.listCategories(opts?.limit ?? 50) };
+  });
+
+  ipcMain.handle('knowledge:stats', () => {
+    if (!knowledgeStore) return { items: { totalItems: 0, byType: {}, avgConfidence: 0, avgImportance: 0 }, categoryCount: 0, soulCount: 0 };
+    return {
+      items: knowledgeStore.getStats(),
+      categoryCount: knowledgeStore.listCategories(200).length,
+      soulCount: persistentStore.getByCategory('soul', 10).length,
+    };
+  });
+
+  ipcMain.handle('knowledge:packets', () => {
+    if (!contextAssembler) return { packets: [] };
+    const packets: any[] = [];
+    for (const [agentId, packet] of contextAssembler.getAllPackets()) {
+      packets.push({
+        agentId,
+        totalTokens: packet.totalTokens,
+        itemCount: packet.recentItems.length,
+        categoryCount: packet.relevantCategories.length,
+        hasSoul: !!packet.soul,
+        assembledAt: packet.assembledAt,
+        reason: packet.reason,
+      });
+    }
+    return { packets };
+  });
+
+  ipcMain.handle('knowledge:soul', (_event, agentId: string) => {
+    const record = persistentStore.get('soul', agentId);
+    return record ? JSON.parse(record.value) : null;
+  });
+
+  // ────────────────────────────────────────────────────────────────
   // 11b. BUS MESSAGES
   // ────────────────────────────────────────────────────────────────
 
@@ -702,11 +758,20 @@ export function initIpcBridge(
     broadcast('proactive:rule-deleted', id);
   });
 
-  // Forward proactive notifications to native Notification API
+  // Forward proactive notifications to native Notification API + inject into chat
   proactiveEngine.on('notify', (opts: { title: string; body: string; silent?: boolean }) => {
     if (Notification.isSupported()) {
       new Notification({ title: opts.title, body: opts.body, silent: opts.silent ?? false }).show();
     }
+    // Also inject into chat so the user sees it in the UI
+    const now = Date.now();
+    persistAndBroadcast({
+      id: `proactive-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      role: 'system',
+      content: `🔔 **${opts.title}** — ${opts.body}`,
+      timestamp: now,
+      source: 'proactive:notification',
+    });
   });
 
   // ────────────────────────────────────────────────────────────────
@@ -1133,6 +1198,64 @@ export function initIpcBridge(
       if (payload?.kind === 'cortex-hypothesis') {
         broadcast('cortex:hypothesis-update', payload.hypothesis);
       }
+    }
+
+    // ── Proactive triggers → inject chat messages so the UI sees them ──
+    if (msg.type === 'digest-trigger') {
+      const now = Date.now();
+      persistAndBroadcast({
+        id: `proactive-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        role: 'system',
+        content: '📋 **Auto-digest triggered** — generating a session summary based on your activity so far.',
+        timestamp: now,
+        source: 'proactive:digest-trigger',
+      });
+      // Actually kick off the digest
+      try { agents.summary.generateDigest?.(); } catch { /* best-effort */ }
+    }
+
+    if (msg.type === 'meeting-prep-trigger') {
+      const payload = msg.payload as any;
+      const mins = payload?.minutesUntil ?? '?';
+      const now = Date.now();
+      persistAndBroadcast({
+        id: `proactive-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        role: 'system',
+        content: `📅 **Meeting in ${mins} minutes** — want me to pull context or prep notes?`,
+        timestamp: now,
+        source: 'proactive:meeting-prep',
+      });
+    }
+
+    if (msg.type === 'directive-trigger') {
+      const payload = msg.payload as any;
+      const directive = payload?.directive;
+      if (directive) {
+        const now = Date.now();
+        persistAndBroadcast({
+          id: `proactive-${now}-${Math.random().toString(36).slice(2, 6)}`,
+          role: 'system',
+          content: `⚡ **Proactive directive:** ${directive}`,
+          timestamp: now,
+          source: 'proactive:directive',
+        });
+        // Execute the directive through the chat agent
+        agents.chat.handleMessage(directive).catch((err: unknown) => {
+          console.error('[ipc-bridge] Proactive directive failed:', err);
+        });
+      }
+    }
+
+    if (msg.type === 'proactive-notify') {
+      const payload = msg.payload as any;
+      const now = Date.now();
+      persistAndBroadcast({
+        id: `proactive-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        role: 'system',
+        content: payload?.message || payload?.body || 'Prism has a notification for you.',
+        timestamp: now,
+        source: 'proactive:notify',
+      });
     }
 
     // Surface agent health changes
