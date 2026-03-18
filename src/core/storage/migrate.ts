@@ -303,12 +303,79 @@ CREATE INDEX IF NOT EXISTS idx_subprocess_status ON subprocesses(status);
 CREATE INDEX IF NOT EXISTS idx_subprocess_spawned ON subprocesses(spawned_at);
 `;
 
+const MIGRATION_005_KNOWLEDGE = `
+-- Migration 005: Knowledge hierarchy — items, categories, FTS5
+
+CREATE TABLE IF NOT EXISTS knowledge_items (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL CHECK(type IN ('fact','preference','pattern','relationship','skill','decision')),
+  content TEXT NOT NULL,
+  confidence REAL NOT NULL DEFAULT 0.5,
+  importance REAL NOT NULL DEFAULT 0.5,
+  reinforcement_count INTEGER NOT NULL DEFAULT 1,
+  source_refs TEXT NOT NULL DEFAULT '[]',
+  related_items TEXT NOT NULL DEFAULT '[]',
+  tags TEXT NOT NULL DEFAULT '[]',
+  contradicts TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL,
+  last_reinforced INTEGER NOT NULL,
+  last_accessed INTEGER,
+  access_count INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_ki_importance ON knowledge_items(importance DESC);
+CREATE INDEX IF NOT EXISTS idx_ki_type ON knowledge_items(type);
+CREATE INDEX IF NOT EXISTS idx_ki_created ON knowledge_items(created_at);
+CREATE INDEX IF NOT EXISTS idx_ki_reinforced ON knowledge_items(last_reinforced);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_items_fts USING fts5(
+  content,
+  tags,
+  content=knowledge_items,
+  content_rowid=rowid,
+  tokenize='porter unicode61'
+);
+
+CREATE TRIGGER IF NOT EXISTS ki_ai AFTER INSERT ON knowledge_items BEGIN
+  INSERT INTO knowledge_items_fts(rowid, content, tags)
+  VALUES (new.rowid, new.content, new.tags);
+END;
+
+CREATE TRIGGER IF NOT EXISTS ki_ad AFTER DELETE ON knowledge_items BEGIN
+  INSERT INTO knowledge_items_fts(knowledge_items_fts, rowid, content, tags)
+  VALUES ('delete', old.rowid, old.content, old.tags);
+END;
+
+CREATE TRIGGER IF NOT EXISTS ki_au AFTER UPDATE ON knowledge_items BEGIN
+  INSERT INTO knowledge_items_fts(knowledge_items_fts, rowid, content, tags)
+  VALUES ('delete', old.rowid, old.content, old.tags);
+  INSERT INTO knowledge_items_fts(rowid, content, tags)
+  VALUES (new.rowid, new.content, new.tags);
+END;
+
+CREATE TABLE IF NOT EXISTS knowledge_categories (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  item_ids TEXT NOT NULL DEFAULT '[]',
+  salience REAL NOT NULL DEFAULT 0.0,
+  last_active INTEGER NOT NULL,
+  triggers TEXT NOT NULL DEFAULT '[]',
+  proactive_for TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_kc_salience ON knowledge_categories(salience DESC);
+CREATE INDEX IF NOT EXISTS idx_kc_active ON knowledge_categories(last_active);
+`;
+
 // Inline migration registry: name → { sql, targetDb }
 const MIGRATIONS: { name: string; sql: string; db: 'core' | 'memory' }[] = [
   { name: '001-core-schema.sql', sql: MIGRATION_001_CORE, db: 'core' },
   { name: '002-memory-schema.sql', sql: MIGRATION_002_MEMORY, db: 'memory' },
   { name: '003-v2-architecture.sql', sql: MIGRATION_003_V2, db: 'core' },
   { name: '004-subprocess.sql', sql: MIGRATION_004_SUBPROCESS, db: 'core' },
+  { name: '005-knowledge-hierarchy.sql', sql: MIGRATION_005_KNOWLEDGE, db: 'memory' },
 ];
 
 function ensureMigrationsTable(db: Database.Database): void {
