@@ -22,6 +22,9 @@ import type { CortexHypothesis, HypothesisStatus } from '../../shared/types';
 import type { PersistentStore } from '../storage/persistent-store';
 import { BaseAgent, type BaseAgentDeps, type QueryOptions } from './base-agent';
 import { type ContextSection, estimateTokens } from './context-budget';
+import { KnowledgeStore } from '../storage/knowledge-store';
+import { SOUL_UPDATE_PROMPT, ITEM_EXTRACTION_PROMPT, CATEGORY_FORMATION_PROMPT, getDefaultSoul } from '../memory/soul-prompts';
+import type { SoulDocument, KnowledgeItem, ExtractionResult, CategoryFormationResult, KnowledgeCategory } from '../../shared/knowledge-types';
 
 // ── Configuration ─────────────────────────────────────────────
 
@@ -108,6 +111,9 @@ export class MemoryAgent extends BaseAgent {
   // ── Persistent store (for cortex insights/hypotheses) ──
   private _persistentStore: PersistentStore | null = null;
 
+  // ── Knowledge store (for item extraction + soul updates) ──
+  private _knowledgeStore: KnowledgeStore | null = null;
+
   constructor(deps: BaseAgentDeps, persistentStore?: PersistentStore) {
     super(deps);
     this._persistentStore = persistentStore ?? null;
@@ -116,6 +122,11 @@ export class MemoryAgent extends BaseAgent {
   /** Inject PersistentStore after construction (e.g. from bootstrap). */
   setPersistentStore(store: PersistentStore): void {
     this._persistentStore = store;
+  }
+
+  /** Inject knowledge store (called from bootstrap after both are created) */
+  setKnowledgeStore(store: KnowledgeStore): void {
+    this._knowledgeStore = store;
   }
 
   // ── Lifecycle ────────────────────────────────────────────
@@ -203,6 +214,19 @@ export class MemoryAgent extends BaseAgent {
     this._lastRunTime = Date.now();
     this._cycleCount++;
     const cycleId = `mem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+    // Knowledge extraction — every cycle
+    await this.extractItems();
+
+    // Soul update — every 3rd cycle (~15 min)
+    if (this._cycleCount % 3 === 0) {
+      await this.updateSoul();
+    }
+
+    // Category formation — every 5th cycle (~25 min)
+    if (this._cycleCount % 5 === 0) {
+      await this.formCategories();
+    }
 
     this.observe(
       `Starting memory cycle #${this._cycleCount}`,
@@ -1063,6 +1087,366 @@ Respond with VALID JSON only. No markdown. No commentary. Just the JSON object:
     }
 
     this._hypotheses = [...active, ...keptTerminal];
+  }
+
+  // ── Knowledge: Soul Update ───────────────────────────────
+
+  /**
+   * Update soul documents for all 6 agents using recent observations.
+   * Runs every 3rd cycle (~15 min).
+   */
+  private async updateSoul(): Promise<void> {
+    if (!this._persistentStore) return;
+
+    const agentIds: AgentId[] = ['chat', 'listener', 'memory', 'summary', 'task', 'vision'];
+
+    for (const agentId of agentIds) {
+      try {
+        const recentObs = this.observationLog.getRecent(30, agentId);
+        if (recentObs.length === 0) continue;
+
+        // Load existing soul or create default
+        const stored = this._persistentStore.get('soul', agentId);
+        let existingSoul: object;
+        try {
+          existingSoul = stored ? JSON.parse(stored.value) : getDefaultSoul(agentId);
+        } catch {
+          existingSoul = getDefaultSoul(agentId);
+        }
+
+        const obsText = recentObs
+          .map((o) => `[${o.type}] ${o.summary}: ${o.detail ?? ''}`)
+          .join('\n');
+
+        const prompt =
+          SOUL_UPDATE_PROMPT +
+          '\n\n## Current Soul Document\n' +
+          JSON.stringify(existingSoul, null, 2) +
+          '\n\n## Recent Observations\n' +
+          obsText;
+
+        const response = await this.query(prompt, { tools: false, maxTokens: 2048 });
+        const updated = JSON.parse(response.replace(/```json\n?|```/g, '').trim());
+
+        this._persistentStore.save('soul', agentId, JSON.stringify(updated), 'memory-agent', 1.0);
+
+        this.observe(
+          `Soul updated: ${agentId}`,
+          JSON.stringify({ agentId, obsCount: recentObs.length }),
+          `Soul document for ${agentId} refreshed from ${recentObs.length} recent observations`,
+        );
+      } catch (err) {
+        this.observe(
+          `Soul update failed: ${agentId}`,
+          err instanceof Error ? err.message : String(err),
+          `Failed to update soul document for ${agentId} — will retry next cycle`,
+        );
+      }
+    }
+  }
+
+  // ── Knowledge: Item Extraction ───────────────────────────
+
+  /**
+   * Extract discrete knowledge items from current block context.
+   * Runs every cycle.
+   */
+  private async extractItems(): Promise<void> {
+    if (!this._knowledgeStore) return;
+
+    // Gather snapshots from owned + readable blocks
+    const ownedBlocks = [
+      'user_profile', 'active_projects', 'people_network', 'decisions_made',
+      'open_questions', 'calendar_awareness', 'communication_threads', 'strategic_insights',
+    ];
+    const readableBlocks = [
+      'meeting_context', 'screen_context', 'transcript_summary',
+      'coaching', 'action_items', 'chat_context', 'digest',
+    ];
+
+    const blockSnapshots: string[] = [];
+    for (const label of [...ownedBlocks, ...readableBlocks]) {
+      const val = this.readBlock(label);
+      if (val) {
+        blockSnapshots.push(`[${label}] ${val.slice(0, 500)}`);
+      }
+    }
+
+    if (blockSnapshots.length === 0) return;
+
+    // Include existing high-importance items for dedup context
+    const existingItems = this._knowledgeStore.listByImportance(20);
+    const existingText = existingItems.length > 0
+      ? '\n\n## Existing High-Importance Items (skip duplicates)\n' +
+        existingItems.map((i) => `- [${i.id}] (${i.type}) ${i.content}`).join('\n')
+      : '';
+
+    const prompt =
+      ITEM_EXTRACTION_PROMPT +
+      '\n\n## Current Block Context\n' +
+      blockSnapshots.join('\n') +
+      existingText;
+
+    try {
+      const response = await this.query(prompt, { tools: false, maxTokens: 3000 });
+      const parsed = JSON.parse(response.replace(/```json\n?|```/g, '').trim());
+
+      const result: ExtractionResult = {
+        items: Array.isArray(parsed.items) ? parsed.items : [],
+        reinforcements: Array.isArray(parsed.reinforcements) ? parsed.reinforcements : [],
+        contradictions: Array.isArray(parsed.contradictions) ? parsed.contradictions : [],
+      };
+
+      const now = Date.now();
+      let inserted = 0;
+      let reinforced = 0;
+      let contradicted = 0;
+
+      // Process new items
+      for (const item of result.items) {
+        if (!item.content || !item.type) continue;
+
+        // Check for duplicates
+        const similar = this._knowledgeStore.findSimilar(item.content, item.tags ?? [], 3);
+        if (similar.length > 0) {
+          // Reinforce the closest match instead of inserting
+          this._knowledgeStore.reinforceItem(similar[0].id);
+          reinforced++;
+        } else {
+          const newItem: KnowledgeItem = {
+            id: `ki-${now}-${Math.random().toString(36).slice(2, 8)}`,
+            type: item.type,
+            content: item.content,
+            confidence: item.confidence ?? 0.7,
+            importance: item.confidence ?? 0.7,
+            reinforcementCount: 0,
+            sourceRefs: item.sourceRef ? [item.sourceRef] : [],
+            relatedItems: [],
+            tags: item.tags ?? [],
+            contradicts: [],
+            createdAt: now,
+            lastReinforced: now,
+            lastAccessed: null,
+            accessCount: 0,
+          };
+          this._knowledgeStore.insertItem(newItem);
+          inserted++;
+        }
+      }
+
+      // Process reinforcements
+      for (const r of result.reinforcements) {
+        const id = (r as Record<string, unknown>).existingItemId as string
+          ?? (r as Record<string, unknown>).existingItemKey as string;
+        if (id) {
+          this._knowledgeStore.reinforceItem(id);
+          reinforced++;
+        }
+      }
+
+      // Process contradictions
+      for (const c of result.contradictions) {
+        const existingId = (c as Record<string, unknown>).existingItemId as string
+          ?? (c as Record<string, unknown>).existingItemKey as string;
+        if (!existingId || !c.newContent) continue;
+
+        // Create new item pointing to the existing contradicted one
+        const contradictItem: KnowledgeItem = {
+          id: `ki-${now}-${Math.random().toString(36).slice(2, 8)}`,
+          type: 'fact',
+          content: c.newContent,
+          confidence: (c as Record<string, unknown>).confidence as number ?? 0.6,
+          importance: 0.7,
+          reinforcementCount: 0,
+          sourceRefs: [],
+          relatedItems: [],
+          tags: [],
+          contradicts: [existingId],
+          createdAt: now,
+          lastReinforced: now,
+          lastAccessed: null,
+          accessCount: 0,
+        };
+        this._knowledgeStore.insertItem(contradictItem);
+
+        // Update existing item to point back
+        const existing = this._knowledgeStore.getItem(existingId);
+        if (existing && !existing.contradicts.includes(contradictItem.id)) {
+          existing.contradicts.push(contradictItem.id);
+          this._knowledgeStore.updateItem(existing);
+        }
+
+        contradicted++;
+      }
+
+      // Temporal decay: decay items not reinforced in the last 24h
+      this._knowledgeStore.decayImportance(0.95, now - 24 * 60 * 60_000);
+      // Prune stale: remove items below 0.05 importance not seen in 7 days
+      this._knowledgeStore.pruneStale(0.05, now - 7 * 24 * 60 * 60_000);
+
+      this.observe(
+        'Knowledge items extracted',
+        JSON.stringify({ inserted, reinforced, contradicted }),
+        `Extracted ${inserted} new items, reinforced ${reinforced}, noted ${contradicted} contradictions`,
+      );
+    } catch (err) {
+      this.observe(
+        'Item extraction failed',
+        err instanceof Error ? err.message : String(err),
+        'Knowledge item extraction encountered an error — skipping this cycle',
+      );
+    }
+  }
+
+  // ── Knowledge: Category Formation ───────────────────────
+
+  /**
+   * Auto-organize items into categories.
+   * Runs every 5th cycle (~25 min).
+   */
+  private async formCategories(): Promise<void> {
+    if (!this._knowledgeStore) return;
+
+    const allItems = this._knowledgeStore.listItems(200);
+    if (allItems.length < 3) return;
+
+    const existingCategories = this._knowledgeStore.listCategories(100);
+
+    const itemsText = allItems
+      .map((i) => `- [${i.id}] (${i.type}) ${i.content} [tags: ${i.tags.join(', ')}]`)
+      .join('\n');
+
+    const categoriesText = existingCategories.length > 0
+      ? '\n\n## Existing Categories\n' +
+        existingCategories.map((c) => `- [${c.id}] "${c.name}": ${c.description} (${c.itemIds.length} items)`).join('\n')
+      : '';
+
+    const prompt =
+      CATEGORY_FORMATION_PROMPT +
+      '\n\n## Current Items\n' +
+      itemsText +
+      categoriesText;
+
+    try {
+      const response = await this.query(prompt, { tools: false, maxTokens: 2000 });
+      const parsed = JSON.parse(response.replace(/```json\n?|```/g, '').trim());
+
+      const result: CategoryFormationResult = {
+        newCategories: Array.isArray(parsed.creates) ? parsed.creates : (Array.isArray(parsed.newCategories) ? parsed.newCategories : []),
+        merges: Array.isArray(parsed.merges) ? parsed.merges : [],
+        splits: Array.isArray(parsed.splits) ? parsed.splits : [],
+      };
+
+      const now = Date.now();
+      let created = 0;
+      let merged = 0;
+      let split = 0;
+
+      // Create new categories
+      for (const nc of result.newCategories) {
+        if (!nc.name) continue;
+        const cat: KnowledgeCategory = {
+          id: `kc-${now}-${Math.random().toString(36).slice(2, 8)}`,
+          name: nc.name,
+          description: nc.description ?? '',
+          itemIds: Array.isArray(nc.itemIds) ? nc.itemIds : (Array.isArray((nc as Record<string, unknown>).itemKeys) ? (nc as Record<string, unknown>).itemKeys as string[] : []),
+          salience: 0.5,
+          lastActive: now,
+          triggers: nc.suggestedTriggers ?? [],
+          proactiveFor: nc.proactiveFor ?? [],
+          createdAt: now,
+        };
+        this._knowledgeStore.insertCategory(cat);
+        created++;
+      }
+
+      // Process merges
+      for (const merge of result.merges) {
+        // categoryIds may come from the typed result or as sourceCategory/targetCategory strings from LLM
+        const rawMerge = merge as Record<string, unknown>;
+        let categoryIds: string[] = Array.isArray(rawMerge.categoryIds) ? rawMerge.categoryIds as string[] : [];
+
+        if (categoryIds.length === 0) {
+          // LLM returned source/target names — resolve to IDs
+          const sourceName = rawMerge.sourceCategory as string;
+          const targetName = rawMerge.targetCategory as string;
+          if (!sourceName || !targetName) continue;
+
+          const sourceCat = existingCategories.find((c) => c.name === sourceName);
+          const targetCat = existingCategories.find((c) => c.name === targetName);
+          if (!sourceCat || !targetCat) continue;
+          categoryIds = [sourceCat.id, targetCat.id];
+        }
+
+        if (categoryIds.length < 2) continue;
+
+        // Merge all source categories into the last (target)
+        const targetId = categoryIds[categoryIds.length - 1];
+        const targetCat = this._knowledgeStore.getCategory(targetId);
+        if (!targetCat) continue;
+
+        const allItemIds = new Set(targetCat.itemIds);
+        for (const srcId of categoryIds.slice(0, -1)) {
+          const srcCat = this._knowledgeStore.getCategory(srcId);
+          if (srcCat) {
+            for (const id of srcCat.itemIds) allItemIds.add(id);
+            this._knowledgeStore.deleteCategory(srcId);
+          }
+        }
+
+        targetCat.itemIds = Array.from(allItemIds);
+        if (rawMerge.updatedDescription) {
+          targetCat.description = rawMerge.updatedDescription as string;
+        }
+        targetCat.lastActive = now;
+        this._knowledgeStore.updateCategory(targetCat);
+        merged++;
+      }
+
+      // Process splits
+      for (const sp of result.splits) {
+        const rawSplit = sp as Record<string, unknown>;
+        const categoryId = rawSplit.categoryId as string
+          ?? (() => {
+            const name = rawSplit.sourceCategory as string;
+            return name ? existingCategories.find((c) => c.name === name)?.id : undefined;
+          })();
+
+        if (!categoryId) continue;
+        const intoArr = Array.isArray(rawSplit.into) ? rawSplit.into as Array<{ name: string; itemIds?: string[] }> : [];
+        if (intoArr.length < 2) continue;
+
+        this._knowledgeStore.deleteCategory(categoryId);
+
+        for (const subCat of intoArr) {
+          const newCat: KnowledgeCategory = {
+            id: `kc-${now}-${Math.random().toString(36).slice(2, 8)}`,
+            name: subCat.name ?? 'Unnamed',
+            description: '',
+            itemIds: Array.isArray(subCat.itemIds) ? subCat.itemIds : [],
+            salience: 0.4,
+            lastActive: now,
+            triggers: [],
+            proactiveFor: [],
+            createdAt: now,
+          };
+          this._knowledgeStore.insertCategory(newCat);
+        }
+        split++;
+      }
+
+      this.observe(
+        'Categories reorganized',
+        JSON.stringify({ created, merged, split }),
+        `Category formation: ${created} created, ${merged} merged, ${split} split`,
+      );
+    } catch (err) {
+      this.observe(
+        'Category formation failed',
+        err instanceof Error ? err.message : String(err),
+        'Category formation encountered an error — skipping this cycle',
+      );
+    }
   }
 
   // ── Accessors ────────────────────────────────────────────
