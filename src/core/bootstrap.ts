@@ -46,6 +46,8 @@ import { TaskStore } from './storage/task-store';
 import { EmailTemplateStore } from './storage/email-template-store';
 import { InterventionStore } from './storage/intervention-store';
 import { ApprovalStore } from './storage/approval-store';
+import { KnowledgeStore } from './storage/knowledge-store';
+import { ContextAssembler } from './memory/context-assembler';
 
 // Bus
 import { AgentBus } from './bus/agent-bus';
@@ -196,6 +198,10 @@ export interface CoreServices {
   // Subprocess orchestration
   subprocessManager: SubprocessManager;
 
+  // Knowledge store + context assembler (SOUL/memU hierarchical memory)
+  knowledgeStore: KnowledgeStore;
+  contextAssembler: ContextAssembler;
+
   // Servers
   mcpServer?: PrismMCPServer;
 
@@ -234,6 +240,8 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
   const emailTemplateStore = new EmailTemplateStore(persistentStore);
   const interventionStore = new InterventionStore(persistentStore);
   const approvalStore = new ApprovalStore(persistentStore);
+  const knowledgeStore = new KnowledgeStore(memoryDb);
+  console.log('[Prism v2] KnowledgeStore initialized.');
   console.log('[Prism v2] Storage layers initialized.');
 
   // ── 4. Initialize observation log (anti-black-box) ────────────
@@ -244,6 +252,16 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
   const memoryBlocks = new MemoryBlockManager(workingMemory);
   memoryBlocks.initialize(DEFAULT_MEMORY_BLOCKS);
   console.log(`[Prism v2] Memory blocks initialized: ${DEFAULT_MEMORY_BLOCKS.length} schemas loaded.`);
+
+  // ── 5.5. Initialize ContextAssembler (SOUL/memU hierarchical memory) ──
+  const contextAssembler = new ContextAssembler(
+    knowledgeStore,
+    persistentStore,
+    workingMemory,
+    memoryBlocks,
+    observationLog,
+  );
+  console.log('[Prism v2] ContextAssembler initialized.');
 
   // ── 6. Initialize agent bus ──────────────────────────────────
   const bus = new AgentBus(coreDb);
@@ -585,6 +603,7 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
     claudeCliPath,
     safeEnv,
     agentCwd,
+    contextAssembler,
   };
 
   const visionOptions: {
@@ -598,6 +617,9 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
   // Always create vision agent with options — main process injects real services after bootstrap
   const agents = createAllAgents(agentDeps, visionOptions, persistentStore);
   console.log('[Prism v2] Agent team created: chat, listener, memory, summary, task, vision.');
+
+  // Wire KnowledgeStore into MemoryAgent (SOUL/memU: consolidation writes to knowledge store)
+  agents.memory.setKnowledgeStore(knowledgeStore);
 
   // ── 11. Register agents with supervisor ───────────────────────
   const supervisor = new AgentSupervisor({ bus, db: coreDb });
@@ -628,6 +650,10 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
 
   // Start proactive engine
   proactiveEngine.start();
+
+  // Start context assembler (ticks every 30s to assemble hierarchical memory context)
+  contextAssembler.start();
+  console.log('[Prism v2] ContextAssembler started — tick every 30s.');
 
   // ── 13. Optionally start MCP server ──────────────────────────
   let mcpServer: PrismMCPServer | undefined;
@@ -825,6 +851,8 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
     proactiveEngine,
     interventionStore,
     approvalStore,
+    knowledgeStore,
+    contextAssembler,
     claude,
     deepgram,
     notion,
@@ -869,6 +897,14 @@ export async function shutdownCore(services: CoreServices): Promise<void> {
     console.log('[Prism v2] Proactive engine stopped.');
   } catch (err) {
     console.error('[Prism v2] Proactive engine stop failed:', err);
+  }
+
+  // 1.65. Stop context assembler
+  try {
+    services.contextAssembler.stop();
+    console.log('[Prism v2] ContextAssembler stopped.');
+  } catch (err) {
+    console.error('[Prism v2] ContextAssembler stop failed:', err);
   }
 
   // 1.7. Stop GraphRAG export service
