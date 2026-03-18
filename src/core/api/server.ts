@@ -23,6 +23,7 @@ import { visionRoutes } from './routes/vision';
 import { blockRoutes } from './routes/blocks';
 import { eventRoutes } from './routes/events';
 import { graphragRoutes } from './routes/graphrag';
+import { knowledgeRoutes } from './routes/knowledge';
 
 // ── Core Dependencies Interface ──────────────────────────────
 // Passed to all route handlers via dependency injection.
@@ -90,6 +91,7 @@ export function createServer(deps: CoreDependencies): Hono {
   app.route('/api/stream', eventRoutes(deps));
   app.route('/api/events', eventRoutes(deps)); // Alias for /api/stream/events
   app.route('/api/graphrag', graphragRoutes(deps as any));
+  app.route('/api/knowledge', knowledgeRoutes(deps as any));
 
   // ── 404 Fallback ──────────────────────────────────────────
   app.notFound((c) => {
