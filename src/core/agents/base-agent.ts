@@ -22,6 +22,8 @@ import type { ToolManager } from '../tools/tool-manager';
 import type { MemoryBlockManager } from '../storage/memory-blocks';
 import { CircuitBreaker } from './circuit-breaker';
 import type { ContextBudget, ContextSection, BuiltContext } from './context-budget';
+import { estimateTokens, SOUL_PRIORITY } from './context-budget';
+import type { ContextAssembler } from '../memory/context-assembler';
 
 // ── Stream Event ────────────────────────────────────────────────
 
@@ -76,6 +78,7 @@ export interface BaseAgentDeps {
   claudeCliPath: string;
   safeEnv: Record<string, string>;
   agentCwd: string;
+  contextAssembler?: ContextAssembler;
 }
 
 // ── BaseAgent ───────────────────────────────────────────────────
@@ -95,6 +98,7 @@ export abstract class BaseAgent {
   protected readonly toolManager: ToolManager;
   protected readonly memoryBlocks: MemoryBlockManager;
   protected readonly contextBudget: ContextBudget;
+  protected readonly contextAssembler: ContextAssembler | null;
   protected readonly circuitBreaker: CircuitBreaker;
   protected abortController: AbortController | null = null;
 
@@ -114,6 +118,7 @@ export abstract class BaseAgent {
     this.toolManager = deps.toolManager;
     this.memoryBlocks = deps.memoryBlocks;
     this.contextBudget = deps.contextBudget;
+    this.contextAssembler = deps.contextAssembler ?? null;
     this._claudeCliPath = deps.claudeCliPath;
     this._safeEnv = deps.safeEnv;
     this._agentCwd = deps.agentCwd;
@@ -144,6 +149,83 @@ export abstract class BaseAgent {
    */
   protected buildContextSections(): ContextSection[] {
     return [];
+  }
+
+  /**
+   * Build context sections from the proactive assembler's pre-built packet.
+   * Call this from buildContextSections() to include assembled knowledge.
+   */
+  protected getAssembledSections(): ContextSection[] {
+    if (!this.contextAssembler) return [];
+
+    const packet = this.contextAssembler.getPacket(this.agentId);
+    if (!packet) return [];
+
+    const sections: ContextSection[] = [];
+
+    // Soul document — highest priority, never evicted
+    if (packet.soul) {
+      const soulContent = [
+        `Role: ${packet.soul.identity.role}`,
+        `Capabilities: ${packet.soul.identity.capabilities.join(', ')}`,
+        `Limitations: ${packet.soul.identity.limitations.join(', ')}`,
+        `User: ${packet.soul.userModel.summary}`,
+        packet.soul.learnings.corrections.length > 0
+          ? `Corrections: ${packet.soul.learnings.corrections.slice(-5).join('; ')}`
+          : '',
+        packet.soul.learnings.patterns.length > 0
+          ? `Patterns: ${packet.soul.learnings.patterns.slice(-5).join('; ')}`
+          : '',
+      ].filter(Boolean).join('\n');
+
+      sections.push({
+        label: 'soul',
+        content: soulContent,
+        tokens: estimateTokens(soulContent),
+        priority: SOUL_PRIORITY,
+      });
+    }
+
+    // Knowledge items — high priority
+    if (packet.recentItems.length > 0) {
+      const itemsContent = packet.recentItems
+        .map(i => `[${i.type}] ${i.content} (conf=${i.confidence.toFixed(2)})`)
+        .join('\n');
+      sections.push({
+        label: 'knowledge:items',
+        content: itemsContent,
+        tokens: estimateTokens(itemsContent),
+        priority: 1,
+      });
+    }
+
+    // Category summaries — normal priority
+    if (packet.relevantCategories.length > 0) {
+      const catContent = packet.relevantCategories
+        .map(c => `**${c.name}** (salience=${c.salience.toFixed(2)}): ${c.description}`)
+        .join('\n');
+      sections.push({
+        label: 'knowledge:categories',
+        content: catContent,
+        tokens: estimateTokens(catContent),
+        priority: 2,
+      });
+    }
+
+    // Contradictions — high priority (agent should be aware)
+    if (packet.contradictions.length > 0) {
+      const contrContent = packet.contradictions
+        .map(([a, b]) => `CONFLICT: "${a.content}" vs "${b.content}"`)
+        .join('\n');
+      sections.push({
+        label: 'knowledge:contradictions',
+        content: contrContent,
+        tokens: estimateTokens(contrContent),
+        priority: 1,
+      });
+    }
+
+    return sections;
   }
 
   /**
