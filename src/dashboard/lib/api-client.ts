@@ -185,6 +185,34 @@ export const graphrag = {
   communities: () => request<{ communities: unknown[]; count: number }>('/graphrag/communities'),
 };
 
+// ── Knowledge ────────────────────────────────────────────────────
+
+export const knowledge = {
+  items: (params?: { type?: string; limit?: number; minImportance?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.type) qs.set('type', params.type);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    if (params?.minImportance) qs.set('minImportance', String(params.minImportance));
+    return request<{ items: unknown[]; total: number }>(`/knowledge/items?${qs}`);
+  },
+  searchItems: (q: string, limit = 20) =>
+    request<{ items: unknown[]; total: number }>(`/knowledge/items/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+  getItem: (id: string) => request<unknown>(`/knowledge/items/${id}`),
+  deleteItem: (id: string) => request<{ deleted: boolean }>(`/knowledge/items/${id}`, { method: 'DELETE' }),
+  categories: (params?: { limit?: number; minSalience?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.limit) qs.set('limit', String(params.limit));
+    if (params?.minSalience) qs.set('minSalience', String(params.minSalience));
+    return request<{ categories: unknown[]; total: number }>(`/knowledge/categories?${qs}`);
+  },
+  getCategory: (id: string) => request<{ category: unknown; items: unknown[] }>(`/knowledge/categories/${id}`),
+  deleteCategory: (id: string) => request<{ deleted: boolean }>(`/knowledge/categories/${id}`, { method: 'DELETE' }),
+  soul: (agentId: string) => request<unknown>(`/knowledge/soul/${agentId}`),
+  souls: () => request<{ souls: unknown[] }>('/knowledge/souls'),
+  packets: () => request<{ packets: unknown[] }>('/knowledge/packets'),
+  stats: () => request<{ items: { totalItems: number; byType: Record<string, number>; avgConfidence: number; avgImportance: number }; categoryCount: number; soulCount: number }>('/knowledge/stats'),
+};
+
 // ── Bundled export ──────────────────────────────────────────────
 
 export const api = {
@@ -201,4 +229,5 @@ export const api = {
   config,
   vision,
   graphrag,
+  knowledge,
 };
