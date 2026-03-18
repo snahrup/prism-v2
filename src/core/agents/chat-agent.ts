@@ -450,6 +450,9 @@ These sessions use Steve's MAX subscription — no API costs. Spawn freely when 
       });
     }
 
+    // Include proactive knowledge assembly (soul, items, categories)
+    sections.push(...this.getAssembledSections());
+
     return sections;
   }
 
@@ -547,6 +550,15 @@ These sessions use Steve's MAX subscription — no API costs. Spawn freely when 
         `ALERT from ${msg.fromAgent}: ${alert.summary}`,
         JSON.stringify(alert),
         'Agent posted an alert — may need to surface to user',
+      );
+    }
+
+    // Handle proactive triggers — log for context awareness
+    if (msg.type === 'digest-trigger' || msg.type === 'meeting-prep-trigger' || msg.type === 'directive-trigger' || msg.type === 'proactive-notify') {
+      this.observe(
+        `Proactive trigger: ${msg.type}`,
+        JSON.stringify(msg.payload),
+        'ProactiveEngine fired a rule — IPC bridge will inject chat message',
       );
     }
   }
