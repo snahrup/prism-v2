@@ -10,6 +10,9 @@
 
 // ── Token Estimation ────────────────────────────────────────────
 
+/** Soul documents use a special priority that is NEVER evicted (even below 0). */
+export const SOUL_PRIORITY = -1;
+
 /** Rough token estimation: ~4 chars per token for English text */
 export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
@@ -84,7 +87,17 @@ export class ContextBudget {
     const report: BuiltContext['sections'] = [];
     let used = 0;
 
-    for (const section of sorted) {
+    // Priority < 0 = soul document, absolutely never evicted or truncated
+    const soulSections = sorted.filter(s => s.priority < 0);
+    const regularSections = sorted.filter(s => s.priority >= 0);
+
+    for (const section of soulSections) {
+      included.push(section);
+      used += section.tokens;
+      report.push({ label: section.label, tokens: section.tokens, included: true, trimmed: false });
+    }
+
+    for (const section of regularSections) {
       if (section.priority === 0) {
         // Must include — truncate if needed but never drop
         const trimmed = used + section.tokens > available;

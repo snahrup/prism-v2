@@ -17,6 +17,8 @@ const OBS_TYPE_CLASSES: Record<ObservationType, string> = {
   'context-budget-trim': 'obs-context-budget-trim',
   'subprocess-spawn': 'obs-agent-decision',
   'subprocess-exit': 'obs-agent-decision',
+  'knowledge-extraction': 'obs-tool-result',
+  'soul-update': 'obs-block-modified',
 };
 
 const OBS_TYPE_LABELS: Record<ObservationType, string> = {
@@ -31,6 +33,8 @@ const OBS_TYPE_LABELS: Record<ObservationType, string> = {
   'context-budget-trim': 'Context Trim',
   'subprocess-spawn': 'Subprocess Spawn',
   'subprocess-exit': 'Subprocess Exit',
+  'knowledge-extraction': 'Knowledge Extraction',
+  'soul-update': 'Soul Update',
 };
 
 const AGENT_IDS: AgentId[] = ['chat', 'listener', 'memory', 'summary', 'task', 'vision'];
@@ -38,6 +42,7 @@ const OBS_TYPES: ObservationType[] = [
   'block-modified', 'agent-message', 'tool-invoked', 'tool-result',
   'agent-decision', 'failure', 'recovery', 'vision-capture', 'context-budget-trim',
   'subprocess-spawn', 'subprocess-exit',
+  'knowledge-extraction', 'soul-update',
 ];
 
 const AGENT_COLORS: Record<AgentId, string> = {

@@ -105,7 +105,9 @@ export type ObservationType =
   | 'vision-capture'
   | 'context-budget-trim'
   | 'subprocess-spawn'
-  | 'subprocess-exit';
+  | 'subprocess-exit'
+  | 'knowledge-extraction'
+  | 'soul-update';
 
 export interface ObservationEntry {
   id: string;

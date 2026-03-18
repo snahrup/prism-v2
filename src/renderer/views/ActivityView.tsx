@@ -57,12 +57,15 @@ const TYPE_CONFIG: Record<ObservationType, { label: string; color: string }> = {
   'context-budget-trim': { label: 'Budget',    color: 'var(--text-tertiary)' },
   'subprocess-spawn':    { label: 'Spawn',     color: '#C4944B' },
   'subprocess-exit':     { label: 'Exit',      color: '#C4944B' },
+  'knowledge-extraction': { label: 'Knowledge', color: 'var(--accent-success)' },
+  'soul-update':         { label: 'Soul',      color: '#8B6B9A' },
 };
 
 const ALL_TYPES: ObservationType[] = [
   'agent-decision', 'block-modified', 'tool-invoked', 'tool-result',
   'agent-message', 'failure', 'recovery', 'vision-capture', 'context-budget-trim',
   'subprocess-spawn', 'subprocess-exit',
+  'knowledge-extraction', 'soul-update',
 ];
 
 // ── Helpers ──────────────────────────────────────────────────
