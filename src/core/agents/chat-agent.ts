@@ -16,6 +16,7 @@ import type { DirectiveRegistry } from '../directives/registry';
 import type { DirectiveContext } from '../directives/types';
 import { BaseAgent, type BaseAgentDeps, type StreamEvent, type QueryOptions } from './base-agent';
 import { type ContextSection, estimateTokens } from './context-budget';
+import type { RetrievalRouter } from '../memory/retrieval-router';
 
 // ── Mode Instructions ────────────────────────────────────────────
 
@@ -42,14 +43,21 @@ export class ChatAgent extends BaseAgent {
   readonly persistSession = true;
 
   private readonly directives: DirectiveRegistry;
+  private readonly retrievalRouter: RetrievalRouter | null;
   private chatAbortController: AbortController | null = null;
+  /**
+   * Set by retrieval router before each query, reset at end of buildContextSections().
+   * Race-safe: chatAbortController.abort() ensures only one query runs at a time.
+   */
+  private _skipMemoryLoading = false;
 
   /** Current assistant mode — injected/updated by the supervisor or app lifecycle */
   mode: AssistantMode = 'proactive';
 
-  constructor(deps: BaseAgentDeps, directives: DirectiveRegistry) {
+  constructor(deps: BaseAgentDeps, directives: DirectiveRegistry, retrievalRouter?: RetrievalRouter) {
     super(deps);
     this.directives = directives;
+    this.retrievalRouter = retrievalRouter ?? null;
 
     // Subscribe to bus messages targeting the chat agent (reports from workers, alerts)
     this.bus.subscribe('chat', (msg: BusMessage) => {
@@ -93,6 +101,16 @@ export class ChatAgent extends BaseAgent {
           `Directive execution failed: ${errMsg}`,
         );
         return `Directive failed: ${errMsg}`;
+      }
+    }
+
+    // ── Retrieval routing — skip memory loading for simple messages ──
+    if (this.retrievalRouter) {
+      const decision = await this.retrievalRouter.route(text);
+      this._skipMemoryLoading = decision === 'no-retrieve';
+      if (decision === 'no-retrieve') {
+        this.observe('Retrieval router: NO_RETRIEVE', JSON.stringify({ input: text.slice(0, 100) }),
+          'Message classified as not needing memory context — skipping block loading');
       }
     }
 
@@ -189,6 +207,16 @@ export class ChatAgent extends BaseAgent {
         const errMsg = err instanceof Error ? err.message : String(err);
         yield { type: 'error', data: `Directive failed: ${errMsg}`, agentId: this.agentId, timestamp: Date.now() };
         return;
+      }
+    }
+
+    // ── Retrieval routing — skip memory loading for simple messages ──
+    if (this.retrievalRouter) {
+      const decision = await this.retrievalRouter.route(text);
+      this._skipMemoryLoading = decision === 'no-retrieve';
+      if (decision === 'no-retrieve') {
+        this.observe('Retrieval router: NO_RETRIEVE', JSON.stringify({ input: text.slice(0, 100) }),
+          'Message classified as not needing memory context — skipping block loading');
       }
     }
 
@@ -354,18 +382,20 @@ These sessions use Steve's MAX subscription — no API costs. Spawn freely when 
   protected override buildContextSections(): ContextSection[] {
     const sections: ContextSection[] = [];
 
-    // Priority 0: Memory blocks this agent can read
-    const blocks = this.memoryBlocks.getAgentBlocks(this.agentId);
-    for (const block of blocks) {
-      if (!block.value) continue; // skip empty blocks
-      const priority = this._blockPriority(block.label);
-      const content = `[${block.label}] ${block.description}\n${block.value}`;
-      sections.push({
-        label: `memory:${block.label}`,
-        content,
-        tokens: estimateTokens(content),
-        priority,
-      });
+    // Priority 0: Memory blocks this agent can read (skipped when retrieval router says NO_RETRIEVE)
+    if (!this._skipMemoryLoading) {
+      const blocks = this.memoryBlocks.getAgentBlocks(this.agentId);
+      for (const block of blocks) {
+        if (!block.value) continue; // skip empty blocks
+        const priority = this._blockPriority(block.label);
+        const content = `[${block.label}] ${block.description}\n${block.value}`;
+        sections.push({
+          label: `memory:${block.label}`,
+          content,
+          tokens: estimateTokens(content),
+          priority,
+        });
+      }
     }
 
     // Priority 1: Recent chat history
@@ -452,6 +482,9 @@ These sessions use Steve's MAX subscription — no API costs. Spawn freely when 
 
     // Include proactive knowledge assembly (soul, items, categories)
     sections.push(...this.getAssembledSections());
+
+    // Reset skip flag after building sections so it doesn't persist across calls
+    this._skipMemoryLoading = false;
 
     return sections;
   }

@@ -7,12 +7,14 @@ import type {
   KnowledgeItem,
   KnowledgeCategory,
 } from '../../shared/knowledge-types';
+import { SalienceRanker } from './salience-ranker';
 import type { KnowledgeStore } from '../storage/knowledge-store';
 import type { PersistentStore } from '../storage/persistent-store';
 import type { WorkingMemory } from '../storage/working-memory';
 import type { MemoryBlockManager } from '../storage/memory-blocks';
 import type { ObservationLog } from '../storage/observation-log';
 import { estimateTokens } from '../agents/context-budget';
+import type { SufficiencyJudge } from './sufficiency-judge';
 
 // ── Constants ───────────────────────────────────────────────────
 
@@ -36,7 +38,9 @@ const AGENT_IDS: AgentId[] = ['chat', 'listener', 'memory', 'summary', 'task', '
  */
 export class ContextAssembler extends EventEmitter {
   private _timer: ReturnType<typeof setInterval> | null = null;
+  private _warmupTimer: ReturnType<typeof setTimeout> | null = null;
   private _packets: Map<AgentId, ContextPacket> = new Map();
+  private readonly _ranker = new SalienceRanker();
 
   constructor(
     private readonly knowledgeStore: KnowledgeStore,
@@ -44,6 +48,7 @@ export class ContextAssembler extends EventEmitter {
     private readonly workingMemory: WorkingMemory,
     private readonly memoryBlocks: MemoryBlockManager,
     private readonly observationLog: ObservationLog,
+    private readonly sufficiencyJudge?: SufficiencyJudge,
   ) {
     super();
   }
@@ -56,18 +61,23 @@ export class ContextAssembler extends EventEmitter {
    * then runs every 30 seconds.
    */
   start(): void {
-    if (this._timer) return;
+    if (this._timer || this._warmupTimer) return;
 
-    setTimeout(() => {
+    this._warmupTimer = setTimeout(() => {
+      this._warmupTimer = null;
       void this.tick();
       this._timer = setInterval(() => void this.tick(), TICK_INTERVAL_MS);
     }, 10_000);
   }
 
   /**
-   * Stop the assembly cycle and clear pending timer.
+   * Stop the assembly cycle and clear pending timers.
    */
   stop(): void {
+    if (this._warmupTimer) {
+      clearTimeout(this._warmupTimer);
+      this._warmupTimer = null;
+    }
     if (this._timer) {
       clearInterval(this._timer);
       this._timer = null;
@@ -222,43 +232,56 @@ export class ContextAssembler extends EventEmitter {
       relevantIds.add(boosted.id);
     }
 
-    // 3. Collect items from relevant categories + top high-importance items
-    const itemIdSet = new Set<string>();
-    const collectedItems: KnowledgeItem[] = [];
-
-    // Items from relevant categories
-    for (const cat of relevantCategories) {
-      for (const itemId of cat.itemIds) {
-        if (itemIdSet.has(itemId)) continue;
-        const item = this.knowledgeStore.getItem(itemId);
-        if (item) {
-          collectedItems.push(item);
-          itemIdSet.add(itemId);
-        }
-        if (collectedItems.length >= MAX_ITEMS_PER_PACKET) break;
+    // 3. Sufficiency check: do we need item-level detail?
+    let skipItemRetrieval = false;
+    if (this.sufficiencyJudge && relevantCategories.length >= 2) {
+      const result = await this.sufficiencyJudge.judge(
+        relevantCategories,
+        agentId === 'memory' || agentId === 'listener' ? 'background-tick' : 'context-assembly',
+      );
+      if (result.verdict === 'enough') {
+        skipItemRetrieval = true;
       }
-      if (collectedItems.length >= MAX_ITEMS_PER_PACKET) break;
     }
 
-    // Top high-importance items as filler if under limit
-    if (collectedItems.length < MAX_ITEMS_PER_PACKET) {
-      const topItems = this.knowledgeStore.listByImportance(
-        MAX_ITEMS_PER_PACKET * 2,
-      );
+    // 4. Collect items from relevant categories ranked by salience
+    //    (only if sufficiency check says MORE, or no judge present)
+    const collectedItems: KnowledgeItem[] = [];
+    if (!skipItemRetrieval) {
+      const itemIdSet = new Set<string>();
+      const candidateItems: KnowledgeItem[] = [];
+
+      // Gather candidate items from relevant categories
+      for (const cat of relevantCategories) {
+        for (const itemId of cat.itemIds) {
+          if (itemIdSet.has(itemId)) continue;
+          const item = this.knowledgeStore.getItem(itemId);
+          if (item) {
+            candidateItems.push(item);
+            itemIdSet.add(itemId);
+          }
+        }
+      }
+
+      // Add top items by importance as additional candidates
+      const topItems = this.knowledgeStore.listByImportance(MAX_ITEMS_PER_PACKET * 2);
       for (const item of topItems) {
         if (itemIdSet.has(item.id)) continue;
-        collectedItems.push(item);
+        candidateItems.push(item);
         itemIdSet.add(item.id);
-        if (collectedItems.length >= MAX_ITEMS_PER_PACKET) break;
       }
+
+      // Rank all candidates by salience and take top N
+      const ranked = this._ranker.rankItems(candidateItems);
+      collectedItems.push(...ranked.slice(0, MAX_ITEMS_PER_PACKET).map(r => r.item));
     }
 
-    // 4. Touch accessed items to update last_accessed + access_count
+    // 5. Touch accessed items to update last_accessed + access_count
     for (const item of collectedItems) {
       this.knowledgeStore.touchItem(item.id);
     }
 
-    // 5. Find contradictions to surface
+    // 6. Find contradictions to surface
     const contradictions: Array<[KnowledgeItem, KnowledgeItem]> = [];
     for (const item of collectedItems) {
       if (item.contradicts.length === 0) continue;
@@ -271,7 +294,7 @@ export class ContextAssembler extends EventEmitter {
       }
     }
 
-    // 6. Estimate tokens for all items and soul
+    // 7. Estimate tokens for all items and soul
     let totalTokens = 0;
     const soulText = soul ? JSON.stringify(soul) : '';
     totalTokens += estimateTokens(soulText);
@@ -282,7 +305,7 @@ export class ContextAssembler extends EventEmitter {
       totalTokens += estimateTokens(cat.description);
     }
 
-    // 7. Trim items if over TARGET_PACKET_TOKENS
+    // 8. Trim items if over TARGET_PACKET_TOKENS
     if (totalTokens > TARGET_PACKET_TOKENS) {
       // Remove lowest-importance items first until we're under budget
       const sortedByImportance = [...collectedItems].sort(
@@ -298,7 +321,7 @@ export class ContextAssembler extends EventEmitter {
       }
     }
 
-    // 8. Build assembly reason
+    // 9. Build assembly reason
     const reason = this._buildAssemblyReason(signals, relevantCategories);
 
     return {

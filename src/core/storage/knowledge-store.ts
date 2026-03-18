@@ -474,7 +474,10 @@ export class KnowledgeStore {
     const now = Date.now();
 
     for (const cat of categories) {
-      let salience = cat.salience * 0.95;   // base decay
+      // Exponential decay based on time since last active (half-life: 1 day)
+      const ageMs = now - cat.lastActive;
+      const halfLife = 24 * 60 * 60_000; // 1 day for category salience
+      let salience = cat.salience * Math.pow(0.5, ageMs / halfLife);
       let triggered = false;
 
       for (const trigger of cat.triggers) {

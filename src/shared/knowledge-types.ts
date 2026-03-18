@@ -109,6 +109,40 @@ export interface ContextPacket {
   reason: string;
 }
 
+// ── Salience Configuration ──────────────────────────────────────
+
+export interface SalienceConfig {
+  /** Half-life in milliseconds for recency decay. Default: 7 days. */
+  recencyHalfLifeMs: number;
+  /** Weight multiplier for reinforcement count. Default: 0.1 per reinforcement. */
+  reinforcementWeight: number;
+  /** Minimum salience score to include in results. Default: 0.05. */
+  minSalience: number;
+}
+
+export const DEFAULT_SALIENCE_CONFIG: SalienceConfig = {
+  recencyHalfLifeMs: 7 * 24 * 60 * 60_000, // 7 days
+  reinforcementWeight: 0.1,
+  minSalience: 0.05,
+};
+
+/** Per-type salience overrides — ephemeral types decay faster. */
+export const TYPE_SALIENCE_OVERRIDES: Partial<Record<KnowledgeItemType, Partial<SalienceConfig>>> = {
+  fact: { recencyHalfLifeMs: 30 * 24 * 60 * 60_000 },      // 30 days — facts are durable
+  preference: { recencyHalfLifeMs: 14 * 24 * 60 * 60_000 }, // 14 days
+  pattern: { recencyHalfLifeMs: 14 * 24 * 60 * 60_000 },    // 14 days
+  decision: { recencyHalfLifeMs: 7 * 24 * 60 * 60_000 },    // 7 days
+  relationship: { recencyHalfLifeMs: 21 * 24 * 60 * 60_000 }, // 21 days
+  skill: { recencyHalfLifeMs: 30 * 24 * 60 * 60_000 },      // 30 days
+};
+
+export type SufficiencyVerdict = 'enough' | 'more';
+
+export interface SufficiencyResult {
+  verdict: SufficiencyVerdict;
+  reason: string;
+}
+
 // ── Extraction & Formation Results ────────────────────────────
 
 export interface ExtractionResult {

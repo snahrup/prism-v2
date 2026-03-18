@@ -4,7 +4,7 @@
 
 // ── Rule Types ─────────────────────────────────────────────────
 
-export type ProactiveRuleType = 'deterministic' | 'declarative';
+export type ProactiveRuleType = 'deterministic' | 'declarative' | 'llm-judged';
 export type ProactiveRuleSource = 'built-in' | 'user' | 'cortex';
 
 export interface ProactiveRule {
@@ -71,7 +71,19 @@ export interface ProactiveState {
   minutesToNextMeeting: number | null;
   agentHealthSummary: Record<string, string>;
   activeWindow: string;
+  /** Full screen_context block — contextSummary, entities, what Steve is actually doing. */
+  screenContextSummary: string;
+  /** People, tickets, projects detected on screen by vision-agent. */
+  screenEntities: string[];
   unreadTaskCount: number;
+  /** Last ~30 lines of transcript text (for content-aware proactive rules). */
+  recentTranscript: string;
+  /** Number of knowledge items extracted so far this session. */
+  knowledgeItemCount: number;
+  /** Number of soul updates this session. */
+  soulUpdateCount: number;
+  /** Categories available in the knowledge store. */
+  knowledgeCategorySummaries: string[];
 }
 
 /** Context provided to rule action executors. */

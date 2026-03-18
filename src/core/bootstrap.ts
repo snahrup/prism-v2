@@ -48,6 +48,8 @@ import { InterventionStore } from './storage/intervention-store';
 import { ApprovalStore } from './storage/approval-store';
 import { KnowledgeStore } from './storage/knowledge-store';
 import { ContextAssembler } from './memory/context-assembler';
+import { RetrievalRouter } from './memory/retrieval-router';
+import { SufficiencyJudge } from './memory/sufficiency-judge';
 
 // Bus
 import { AgentBus } from './bus/agent-bus';
@@ -102,7 +104,7 @@ import { createServer, startServer } from './api/server';
 /** Env vars safe to pass to Agent SDK subprocesses */
 const ENV_ALLOW_LIST = [
   'HOME', 'USERPROFILE', 'PATH',
-  'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY',
+  'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY',
   'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP',
   'SystemRoot', 'COMSPEC', 'windir',
 ];
@@ -145,6 +147,16 @@ function getAgentCwd(): string {
     fs.mkdirSync(dir, { recursive: true });
   }
   return dir;
+}
+
+// Agent SDK is ESM-only (.mjs) — must use dynamic import() since Electron main is CJS
+let _queryFn: ((opts: { prompt: string; options: Record<string, any> }) => AsyncIterable<any>) | null = null;
+async function getQueryFn() {
+  if (!_queryFn) {
+    const mod = await import('@anthropic-ai/claude-agent-sdk');
+    _queryFn = mod.query;
+  }
+  return _queryFn;
 }
 
 // ── CoreServices interface ─────────────────────────────────────────
@@ -253,15 +265,55 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
   memoryBlocks.initialize(DEFAULT_MEMORY_BLOCKS);
   console.log(`[Prism v2] Memory blocks initialized: ${DEFAULT_MEMORY_BLOCKS.length} schemas loaded.`);
 
-  // ── 5.5. Initialize ContextAssembler (SOUL/memU hierarchical memory) ──
+  // ── 5.5. Initialize memU algorithm components ──────────────────
+  // Resolve Agent SDK config early — needed for lightweight query function
+  const claudeCliPath = resolveClaudeCliPath();
+  const safeEnv = buildSafeEnv();
+  const agentCwd = getAgentCwd();
+  console.log(`[Prism v2] Agent SDK config: CLI=${claudeCliPath}, CWD=${agentCwd}, env keys=${Object.keys(safeEnv).length}`);
+
+  // Lightweight query function for routing/judging (uses Haiku for speed)
+  const lightweightQuery = async (system: string, user: string): Promise<string> => {
+    const queryFn = await getQueryFn();
+    let result = '';
+    for await (const msg of queryFn({
+      prompt: user,
+      options: {
+        model: 'claude-haiku-4-5-20251001',
+        systemPrompt: system,
+        pathToClaudeCodeExecutable: claudeCliPath,
+        permissionMode: 'bypassPermissions',
+        persistSession: false,
+        cwd: agentCwd,
+        env: safeEnv,
+        tools: [],
+        settingSources: [],
+        maxTurns: 1,
+      },
+    })) {
+      if (msg.type === 'assistant') {
+        const content = (msg as any).message?.content || [];
+        for (const block of content) {
+          if (block.type === 'text') result += block.text;
+        }
+      }
+    }
+    return result;
+  };
+
+  const sufficiencyJudge = new SufficiencyJudge({ queryFn: lightweightQuery });
+  const retrievalRouter = new RetrievalRouter({ queryFn: lightweightQuery });
+
+  // Initialize ContextAssembler (SOUL/memU hierarchical memory)
   const contextAssembler = new ContextAssembler(
     knowledgeStore,
     persistentStore,
     workingMemory,
     memoryBlocks,
     observationLog,
+    sufficiencyJudge,
   );
-  console.log('[Prism v2] ContextAssembler initialized.');
+  console.log('[Prism v2] ContextAssembler initialized with sufficiency judge.');
 
   // ── 6. Initialize agent bus ──────────────────────────────────
   const bus = new AgentBus(coreDb);
@@ -293,31 +345,15 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
 
   // ── 9. Initialize integration clients ─────────────────────────
   //
-  // ClaudeVisionClient is used ONLY for direct image analysis (VisionAgent).
+  // Vision client uses OpenAI GPT-4o-mini for cheap, fast image analysis.
   // All agent queries go through the Claude Agent SDK (subprocess-based, OAuth via Max).
-  // No Anthropic API key needed — we read the OAuth token from ~/.claude/.credentials.json.
+  // Vision is the only thing that hits OpenAI — keeps MAX subscriptions for agents.
 
-  // Read OAuth token from Claude Code credentials file
-  let oauthToken = process.env.CLAUDE_CODE_OAUTH_TOKEN || process.env.ANTHROPIC_AUTH_TOKEN || '';
-  if (!oauthToken) {
-    try {
-      const credPath = path.join(os.homedir(), '.claude', '.credentials.json');
-      if (fs.existsSync(credPath)) {
-        const creds = JSON.parse(fs.readFileSync(credPath, 'utf-8'));
-        oauthToken = creds.claudeAiOauth?.accessToken || creds.accessToken || '';
-        if (oauthToken) {
-          console.log('[Prism v2] OAuth token loaded from ~/.claude/.credentials.json');
-        }
-      }
-    } catch (err) {
-      console.warn('[Prism v2] Failed to read OAuth credentials:', err);
-    }
-  }
-
+  const openaiKey = config.openaiApiKey || process.env.OPENAI_API_KEY || '';
   const claude = new ClaudeVisionClient({
-    authToken: oauthToken || undefined,
+    apiKey: openaiKey || undefined,
   });
-  console.log(`[Prism v2] Claude vision client initialized (OAuth: ${oauthToken ? 'yes' : 'NO — vision image analysis will be text-only fallback'}).`);
+  console.log(`[Prism v2] Vision client initialized (OpenAI: ${openaiKey ? 'yes — GPT-4o-mini' : 'NO — vision image analysis will be text-only fallback'}).`);
 
   // Deepgram — optional, needs API key
   let deepgram: DeepgramClient | undefined;
@@ -449,6 +485,217 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
     console.log('[Prism v2] GraphRAG: skipped (no baseUrl configured).');
   }
 
+  // ── 9.4.1. Wire Jira tool stubs to real JiraClient ──────────────
+  if (jira) {
+    const jiraSearchTool = toolRegistry.get('jira.search');
+    if (jiraSearchTool) {
+      jiraSearchTool.execute = async (params) => {
+        return await jira!.searchIssues(
+          params.jql as string,
+          (params.maxResults as number) || 20,
+        );
+      };
+    }
+
+    const jiraGetTool = toolRegistry.get('jira.getIssue');
+    if (jiraGetTool) {
+      jiraGetTool.execute = async (params) => {
+        return await jira!.getIssue(params.issueKey as string);
+      };
+    }
+
+    const jiraCreateTool = toolRegistry.get('jira.createIssue');
+    if (jiraCreateTool) {
+      jiraCreateTool.execute = async (params) => {
+        return await jira!.createIssue({
+          project: params.projectKey as string,
+          summary: params.summary as string,
+          description: params.description as string | undefined,
+          issuetype: params.issueType as string | undefined,
+          labels: params.labels ? (params.labels as string).split(',').map(l => l.trim()) : undefined,
+          priority: params.priority as string | undefined,
+        });
+      };
+    }
+
+    const jiraCommentTool = toolRegistry.get('jira.addComment');
+    if (jiraCommentTool) {
+      jiraCommentTool.execute = async (params) => {
+        return await jira!.addComment(
+          params.issueKey as string,
+          params.body as string,
+        );
+      };
+    }
+
+    const jiraTransitionTool = toolRegistry.get('jira.transition');
+    if (jiraTransitionTool) {
+      jiraTransitionTool.execute = async (params) => {
+        const success = await jira!.transitionTo(
+          params.issueKey as string,
+          params.transitionName as string,
+        );
+        return { transitioned: success, issueKey: params.issueKey, target: params.transitionName };
+      };
+    }
+
+    console.log('[Prism v2] Jira tools wired to JiraClient.');
+  }
+
+  // ── 9.4.2. Wire Calendar + Outlook tool stubs to MSGraphClient ──
+  if (msGraph) {
+    const calGetEventsTool = toolRegistry.get('calendar.getEvents');
+    if (calGetEventsTool) {
+      calGetEventsTool.execute = async (params) => {
+        return await msGraph!.getEvents({
+          startDate: params.startDate as string,
+          endDate: params.endDate as string,
+          top: (params.maxResults as number) || 20,
+        });
+      };
+    }
+
+    const calCreateTool = toolRegistry.get('calendar.createEvent');
+    if (calCreateTool) {
+      calCreateTool.execute = async (params) => {
+        const attendeeEmails = params.attendees
+          ? (params.attendees as string).split(',').map(e => e.trim())
+          : [];
+        return await msGraph!.createEvent({
+          subject: params.subject as string,
+          start: params.startTime as string,
+          end: params.endTime as string,
+          location: params.location as string | undefined,
+          body: params.body as string | undefined,
+          attendees: attendeeEmails.length > 0 ? { required: attendeeEmails } : undefined,
+        });
+      };
+    }
+
+    const calFindTimesTool = toolRegistry.get('calendar.findMeetingTimes');
+    if (calFindTimesTool) {
+      calFindTimesTool.execute = async (params) => {
+        // MS Graph findMeetingTimes is complex — use calendar events search as proxy
+        const startDate = (params.startDate as string) || new Date().toISOString();
+        const endDate = (params.endDate as string) || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+        const events = await msGraph!.getEvents({ startDate, endDate, top: 50 });
+        return { events, message: 'Review calendar to find free slots.' };
+      };
+    }
+
+    // Outlook email tools
+    const outlookListTool = toolRegistry.get('outlook.listEmails');
+    if (outlookListTool) {
+      outlookListTool.execute = async (params) => {
+        const query = params.query as string | undefined;
+        return await msGraph!.getEmails({
+          folder: params.folder as string | undefined,
+          top: (params.maxResults as number) || 20,
+          unreadOnly: query === 'unread',
+          search: query && query !== 'unread' ? query : undefined,
+        });
+      };
+    }
+
+    const outlookGetMsgTool = toolRegistry.get('outlook.getMessage');
+    if (outlookGetMsgTool) {
+      outlookGetMsgTool.execute = async (params) => {
+        return await msGraph!.getMessage(params.messageId as string);
+      };
+    }
+
+    const outlookSendTool = toolRegistry.get('outlook.sendEmail');
+    if (outlookSendTool) {
+      outlookSendTool.execute = async (params) => {
+        await msGraph!.sendEmail({
+          toRecipients: (params.to as string).split(',').map(e => e.trim()),
+          subject: params.subject as string,
+          body: params.body as string,
+          bodyType: 'html',
+          ccRecipients: params.cc ? (params.cc as string).split(',').map(e => e.trim()) : undefined,
+        });
+        return { sent: true };
+      };
+    }
+
+    const outlookReplyTool = toolRegistry.get('outlook.reply');
+    if (outlookReplyTool) {
+      outlookReplyTool.execute = async (params) => {
+        await msGraph!.replyToEmail(
+          params.messageId as string,
+          params.body as string,
+          params.replyAll as boolean | undefined,
+        );
+        return { replied: true, replyAll: !!params.replyAll };
+      };
+    }
+
+    const outlookDraftTool = toolRegistry.get('outlook.createDraft');
+    if (outlookDraftTool) {
+      outlookDraftTool.execute = async (_params) => {
+        // MS Graph draft creation requires POST /me/messages (saves to Drafts without sending).
+        // MSGraphClient doesn't expose this yet — throw rather than accidentally sending.
+        throw new Error('Draft creation not yet implemented. Use outlook.sendEmail to send directly.');
+      };
+    }
+
+    // Teams tools (also via MSGraphClient)
+    const teamsGetChatsTool = toolRegistry.get('teams.getChats');
+    if (teamsGetChatsTool) {
+      teamsGetChatsTool.execute = async (params) => {
+        return await msGraph!.getChats((params.maxResults as number) || 25);
+      };
+    }
+
+    const teamsGetMsgTool = toolRegistry.get('teams.getMessages');
+    if (teamsGetMsgTool) {
+      teamsGetMsgTool.execute = async (params) => {
+        return await msGraph!.getChatMessages(
+          params.chatId as string,
+          (params.maxResults as number) || 50,
+        );
+      };
+    }
+
+    const teamsSendMsgTool = toolRegistry.get('teams.sendMessage');
+    if (teamsSendMsgTool) {
+      teamsSendMsgTool.execute = async (params) => {
+        await msGraph!.sendChatMessage(
+          params.chatId as string,
+          params.content as string,
+        );
+        return { sent: true };
+      };
+    }
+
+    console.log('[Prism v2] Calendar, Outlook, and Teams tools wired to MSGraphClient.');
+  }
+
+  // ── 9.4.3. Wire Notion tool stubs to NotionClient ─────────────
+  if (notion) {
+    const notionPullTool = toolRegistry.get('notion.pullFeed');
+    if (notionPullTool) {
+      notionPullTool.execute = async (params) => {
+        const pageId = (params.pageId as string) || config.notionFeedPageId || '';
+        if (!pageId) throw new Error('No Notion page ID provided or configured');
+        const markdown = await notion!.getPageMarkdown(pageId);
+        return { pageId, markdown };
+      };
+    }
+
+    const notionUpdateTool = toolRegistry.get('notion.updateFeed');
+    if (notionUpdateTool) {
+      notionUpdateTool.execute = async (params) => {
+        const pageId = (params.pageId as string) || config.notionFeedPageId || '';
+        if (!pageId) throw new Error('No Notion page ID provided or configured');
+        await notion!.appendToPage(pageId, params.content as string);
+        return { appended: true, pageId };
+      };
+    }
+
+    console.log('[Prism v2] Notion tools wired to NotionClient.');
+  }
+
   // ── 9.5. Initialize subprocess manager ─────────────────────────
   const subprocessManager = new SubprocessManager({
     claudeCliPath: resolveClaudeCliPath(),
@@ -507,6 +754,7 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
     observationLog,
     bus,
     persistentStore,
+    llmQuery: lightweightQuery,
     getState: (): ProactiveState => {
       // Calendar awareness: check for upcoming events
       const calEvents = workingMemory.getCalendarEvents();
@@ -546,20 +794,26 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
         }
       } catch { /* supervisor not ready yet */ }
 
-      // Active window from screen_context memory block
+      // Parse screen_context memory block (written by vision-agent as line-based text)
+      // Format: [timestamp]\nActive: App1, App2\nContext: ...\nEntities: ...\nChanged: ...\nConfidence: ...
       const screenBlock = memoryBlocks.getBlock('screen_context');
       let activeWindow = '';
-      if (screenBlock?.value) {
-        try {
-          const parsed = typeof screenBlock.value === 'string'
-            ? JSON.parse(screenBlock.value)
-            : screenBlock.value;
-          activeWindow = parsed.activeWindow || parsed.active_window || '';
-        } catch {
-          // value might be a plain string description
-          activeWindow = typeof screenBlock.value === 'string'
-            ? screenBlock.value.slice(0, 100)
-            : '';
+      let screenContextSummary = '';
+      let screenEntities: string[] = [];
+      if (screenBlock?.value && typeof screenBlock.value === 'string') {
+        const lines = screenBlock.value.split('\n');
+        for (const line of lines) {
+          if (line.startsWith('Active: ')) {
+            activeWindow = line.slice(8).trim();
+          } else if (line.startsWith('Context: ')) {
+            screenContextSummary = line.slice(9).trim();
+          } else if (line.startsWith('Entities: ')) {
+            screenEntities = line.slice(10).split(',').map(e => e.trim()).filter(Boolean);
+          }
+        }
+        // If no structured match, use the whole block as summary
+        if (!screenContextSummary && screenBlock.value.length > 0) {
+          screenContextSummary = screenBlock.value.slice(0, 300);
         }
       }
 
@@ -572,7 +826,13 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
         minutesToNextMeeting,
         agentHealthSummary,
         activeWindow,
+        screenContextSummary,
+        screenEntities,
         unreadTaskCount: taskStore.getAll().filter(t => t.status === 'inbox').length,
+        recentTranscript: workingMemory.getTranscriptText(30),
+        knowledgeItemCount: knowledgeStore.listItems(10000).length,
+        soulUpdateCount: 0, // TODO: track via observation log counter
+        knowledgeCategorySummaries: knowledgeStore.listCategories(10).map(c => c.name),
       };
     },
   });
@@ -585,12 +845,7 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
   // for Agent SDK subprocesses.
 
   // ContextBudget is imported statically at top of file via agents/index
-
-  // Claude Agent SDK runtime config
-  const claudeCliPath = resolveClaudeCliPath();
-  const safeEnv = buildSafeEnv();
-  const agentCwd = getAgentCwd();
-  console.log(`[Prism v2] Agent SDK config: CLI=${claudeCliPath}, CWD=${agentCwd}, env keys=${Object.keys(safeEnv).length}`);
+  // Note: claudeCliPath, safeEnv, agentCwd were resolved earlier in step 5.5
 
   const agentDeps = {
     bus,
@@ -615,7 +870,7 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
   };
 
   // Always create vision agent with options — main process injects real services after bootstrap
-  const agents = createAllAgents(agentDeps, visionOptions, persistentStore);
+  const agents = createAllAgents(agentDeps, visionOptions, persistentStore, retrievalRouter);
   console.log('[Prism v2] Agent team created: chat, listener, memory, summary, task, vision.');
 
   // Wire KnowledgeStore into MemoryAgent (SOUL/memU: consolidation writes to knowledge store)
@@ -685,6 +940,12 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
     sessionStore,
     persistentStore,
     configStore: null,
+    // Integration clients for API routes
+    jira,
+    msGraph,
+    notion,
+    graphrag,
+    notionFeedPageId: config.notionFeedPageId,
   });
   startServer(apiApp, 3788);
 

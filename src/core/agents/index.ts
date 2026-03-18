@@ -20,6 +20,7 @@ import type { BaseAgentDeps } from './base-agent';
 import type { DirectiveRegistry } from '../directives/registry';
 import type { PersistentStore } from '../storage/persistent-store';
 import type { ScreenshotService, OCRService } from './vision-agent';
+import type { RetrievalRouter } from '../memory/retrieval-router';
 
 import { ChatAgent } from './chat-agent';
 import { ListenerAgent } from './listener-agent';
@@ -73,6 +74,7 @@ export function createAllAgents(
     significanceThreshold?: number;
   },
   persistentStore?: PersistentStore,
+  retrievalRouter?: RetrievalRouter,
 ): AgentTeam {
   const { directiveRegistry, contextBudget: _sharedBudget, ...sharedDeps } = deps;
 
@@ -85,7 +87,7 @@ export function createAllAgents(
     };
   }
 
-  const chat = new ChatAgent(agentDeps('chat'), directiveRegistry);
+  const chat = new ChatAgent(agentDeps('chat'), directiveRegistry, retrievalRouter);
   const listener = new ListenerAgent(agentDeps('listener'), directiveRegistry);
   const memory = new MemoryAgent(agentDeps('memory'), persistentStore);
   const summary = new SummaryAgent(agentDeps('summary'));
