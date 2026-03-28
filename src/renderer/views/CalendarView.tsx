@@ -6,27 +6,13 @@
  * meeting response actions, event creation with availability checking.
  */
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import type { CalendarEvent, CalendarCreateRequest, BusyStatus } from '../../shared/types';
+import type { CalendarEvent, CalendarCreateRequest } from '../../shared/types';
 import {
   Calendar, Clock, MapPin, Users, Plus, ArrowLeft,
   ChevronLeft, ChevronRight, Loader2, Video, RefreshCw,
 } from 'lucide-react';
 
 // ── Types ────────────────────────────────────────────────
-
-interface FreeBusySlot {
-  start: string;
-  end: string;
-  status: BusyStatus;
-}
-
-interface AvailabilityResult {
-  contact: { name: string; email: string };
-  dateRange: { start: string; end: string };
-  slotDuration: number;
-  freeSlots: FreeBusySlot[];
-  busySlots: FreeBusySlot[];
-}
 
 interface Props {
   onBack: () => void;
@@ -40,7 +26,7 @@ const BUSY_STATUS_CONFIG: Record<string, { label: string; color: string; bg: str
   free:               { label: 'Free',       color: 'var(--accent-success)',  bg: 'rgba(107, 143, 113, 0.12)' },
   busy:               { label: 'Busy',       color: 'var(--accent-error)',    bg: 'rgba(184, 92, 92, 0.12)' },
   tentative:          { label: 'Tentative',  color: 'var(--accent-warning)',  bg: 'rgba(196, 148, 75, 0.12)' },
-  oof:                { label: 'OOF',        color: '#8B6B9A',               bg: 'rgba(139, 107, 154, 0.12)' },
+  oof:                { label: 'OOF',        color: 'var(--agent-memory)',    bg: 'rgba(139, 107, 154, 0.12)' },
   'working-elsewhere': { label: 'Remote',    color: 'var(--accent-info)',     bg: 'rgba(123, 143, 161, 0.12)' },
 };
 
@@ -272,7 +258,7 @@ export default function CalendarView({ onBack }: Props) {
   // ── Render ───────────────────────────────────────────────────
 
   return (
-    <div className="prism-grid-bg flex flex-col gap-4 h-full" style={{ padding: '1.5rem' }}>
+    <div className="prism-grid-bg flex flex-col gap-4 h-full gs-page-enter" style={{ padding: '1.5rem' }}>
       {/* Header with back button */}
       <div className="flex items-center gap-3">
         <button onClick={onBack} style={{ padding: '0.375rem', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}>
@@ -511,7 +497,7 @@ function AgendaView({
   if (sortedDateKeys.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-16" style={{ color: 'var(--text-tertiary)' }}>
-        <Calendar className="w-10 h-10" style={{ opacity: 0.1, marginBottom: '0.75rem' }} />
+        <Calendar className="w-10 h-10 gs-float" style={{ opacity: 0.15, marginBottom: '0.75rem' }} />
         <h4 style={{ fontSize: '0.8125rem', fontWeight: 500, color: 'var(--text-secondary)' }}>No events in range</h4>
         <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '0.25rem' }}>Try navigating to a different date range.</p>
       </div>
@@ -520,13 +506,13 @@ function AgendaView({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      {sortedDateKeys.map((dateKey) => {
+      {sortedDateKeys.map((dateKey, groupIdx) => {
         const date = new Date(dateKey);
         const eventsForDay = groupedEvents.get(dateKey)!;
         const isToday = isSameDay(date, new Date());
 
         return (
-          <div key={dateKey} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          <div key={dateKey} className="gs-stagger-card" style={{ '--i': Math.min(groupIdx, 14), display: 'flex', flexDirection: 'column', gap: '0.5rem' } as React.CSSProperties}>
             <div className="flex items-center gap-2">
               <span style={{ fontSize: '0.75rem', fontWeight: 600, color: isToday ? 'var(--accent-primary)' : 'var(--text-tertiary)' }}>
                 {isToday ? 'Today' : formatDate(date)}
@@ -556,7 +542,7 @@ function EventCard({
   onRespond: (entryId: string, response: 'accept' | 'tentative' | 'decline') => void;
 }) {
   return (
-    <div className="prism-card" style={{ padding: '1rem' }}>
+    <div className="prism-card gs-row-hover" style={{ padding: '1rem' }}>
       {/* Top row: time + badges */}
       <div className="flex items-center gap-2 flex-wrap">
         <div className="flex items-center gap-1.5" style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
@@ -658,10 +644,10 @@ function DayView({ events, date, actionLoading, onRespond }: {
 
       {/* Timeline grid */}
       <div style={{ position: 'relative' }}>
-        {DAY_HOURS.map((hour) => {
+        {DAY_HOURS.map((hour, idx) => {
           const hourEvents = timedEvents.filter((ev) => new Date(ev.start).getHours() === hour);
           return (
-            <div key={hour} className="flex" style={{ minHeight: '56px', borderBottom: '1px solid var(--border-subtle)' }}>
+            <div key={hour} className="flex gs-stagger-row" style={{ '--i': Math.min(idx, 14), minHeight: '56px', borderBottom: '1px solid var(--border-subtle)' } as React.CSSProperties}>
               <div style={{ width: '4rem', flexShrink: 0, paddingRight: '0.5rem', paddingTop: '0.25rem', textAlign: 'right' }}>
                 <span className="mono-text" style={{ fontSize: '0.625rem', color: 'var(--text-tertiary)' }}>
                   {hour === 0 ? '12 AM' : hour < 12 ? `${hour} AM` : hour === 12 ? '12 PM' : `${hour - 12} PM`}
@@ -731,7 +717,7 @@ function WeekView({ events, weekDates, onSelectDay }: {
         return (
           <div key={`col-${i}`} onClick={() => onSelectDay(date)} style={{
             borderRadius: 'var(--radius-md)',
-            border: isToday ? '1px solid rgba(196, 112, 75, 0.2)' : '1px solid var(--border-subtle)',
+            border: isToday ? '1px solid var(--accent-primary)' : '1px solid var(--border-subtle)',
             background: isToday ? 'var(--accent-primary-muted)' : 'transparent',
             padding: '0.375rem', cursor: 'pointer',
             display: 'flex', flexDirection: 'column', gap: '0.25rem',

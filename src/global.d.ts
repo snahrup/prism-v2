@@ -45,6 +45,10 @@ declare global {
         get: () => Promise<Record<string, unknown>>;
         set: (settings: Record<string, unknown>) => Promise<unknown>;
       };
+      auth: {
+        status: () => Promise<{ status: string; message: string; expiresAt?: number | null; subscription?: string }>;
+        reauth: () => Promise<{ success: boolean; error?: string }>;
+      };
       agents: {
         health: () => Promise<unknown>;
         healthSingle: (agentId: string) => Promise<unknown>;
@@ -121,6 +125,7 @@ declare global {
         openDashboard: () => void;
         setWidgetExpanded: (expanded: boolean) => void;
         setWidgetVisible: (visible: boolean) => void;
+        setWidgetToastVisible: (visible: boolean) => void;
         setBarVisible: (visible: boolean) => void;
       };
       emailTemplates: {
@@ -224,6 +229,14 @@ declare global {
       };
       elevenlabs: {
         getSignedUrl: () => Promise<string>;
+      };
+      statusJobs: {
+        run: (jobId: string, extraArgs?: string[]) => Promise<void>;
+        kill: (jobId: string) => Promise<void>;
+        readPreview: (filePath: string) => Promise<string | null>;
+        getSharePointUrl: (fileName: string) => Promise<string>;
+        onOutput: (cb: (data: { jobId: string; line: string; stream: 'stdout' | 'stderr' }) => void) => () => void;
+        onComplete: (cb: (data: { jobId: string; code: number | null }) => void) => () => void;
       };
       global: {
         onToggleMicMute: (cb: () => void) => () => void;

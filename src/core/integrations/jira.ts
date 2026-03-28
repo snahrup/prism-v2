@@ -422,14 +422,14 @@ export class JiraClient {
           },
         });
 
-        // Rate limited — check Retry-After header
+        // Rate limited — check Retry-After header (doesn't consume a retry attempt)
         if (response.status === 429) {
           const retryAfter = response.headers.get('Retry-After');
-          const waitMs = retryAfter
-            ? parseInt(retryAfter, 10) * 1000
-            : RETRY_BACKOFF_MS * Math.pow(2, attempt);
-          console.warn(`[JiraClient] Rate limited (429). Retry-After: ${retryAfter}s. Waiting ${waitMs}ms...`);
+          const seconds = retryAfter ? parseInt(retryAfter, 10) : NaN;
+          const waitMs = !isNaN(seconds) ? seconds * 1000 : RETRY_BACKOFF_MS * Math.pow(2, attempt);
+          console.warn(`[JiraClient] Rate limited (429). Waiting ${waitMs}ms...`);
           await this.sleep(waitMs);
+          attempt--; // Don't consume a retry attempt for rate limits
           continue;
         }
 

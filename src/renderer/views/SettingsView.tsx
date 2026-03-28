@@ -62,11 +62,54 @@ export function SettingsView({ onSaved }: Props) {
   const [showNotionKey, setShowNotionKey] = useState(false);
   const [showJiraToken, setShowJiraToken] = useState(false);
 
+  // Auth state
+  const [authStatus, setAuthStatus] = useState<'checking' | 'active' | 'expired' | 'missing' | 'error'>('checking');
+  const [authMessage, setAuthMessage] = useState('Checking...');
+  const [authExpiry, setAuthExpiry] = useState<string | null>(null);
+  const [reauthenticating, setReauthenticating] = useState(false);
+
   // UI state
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saved' | 'error'>('idle');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+
+  const checkAuth = useCallback(async () => {
+    try {
+      setAuthStatus('checking');
+      const result = await window.prism.auth.status();
+      if (!mountedRef.current) return;
+      setAuthStatus(result.status as typeof authStatus);
+      setAuthMessage(result.message);
+      if (result.expiresAt) {
+        setAuthExpiry(new Date(result.expiresAt).toLocaleDateString());
+      }
+    } catch {
+      if (!mountedRef.current) return;
+      setAuthStatus('error');
+      setAuthMessage('Failed to check auth status');
+    }
+  }, []);
+
+  const handleReauth = useCallback(async () => {
+    setReauthenticating(true);
+    try {
+      const result = await window.prism.auth.reauth();
+      if (!mountedRef.current) return;
+      if (result.success) {
+        await checkAuth();
+      } else {
+        setAuthStatus('error');
+        setAuthMessage(result.error || 'Re-authentication failed');
+      }
+    } catch {
+      if (!mountedRef.current) return;
+      setAuthStatus('error');
+      setAuthMessage('Re-authentication failed');
+    } finally {
+      if (mountedRef.current) setReauthenticating(false);
+    }
+  }, [checkAuth]);
 
   const enumerateMics = useCallback(async () => {
     try {
@@ -112,8 +155,9 @@ export function SettingsView({ onSaved }: Props) {
       setLoaded(true);
     });
     enumerateMics();
+    checkAuth();
     return () => { cancelled = true; };
-  }, [enumerateMics]);
+  }, [enumerateMics, checkAuth]);
 
   const save = useCallback(async () => {
     setSaving(true);
@@ -224,7 +268,7 @@ export function SettingsView({ onSaved }: Props) {
   }
 
   return (
-    <div className="prism-grid-bg" style={{
+    <div className="prism-grid-bg gs-page-enter" style={{
       maxWidth: '40rem', padding: 'var(--space-lg) var(--space-lg) 3rem',
       display: 'flex', flexDirection: 'column', gap: 'var(--space-md)',
       height: '100%', overflowY: 'auto',
@@ -233,6 +277,61 @@ export function SettingsView({ onSaved }: Props) {
         fontSize: '1.25rem', fontWeight: 600, color: 'var(--text-primary)',
         marginBottom: 'var(--space-sm)',
       }}>Settings</h1>
+
+      {/* ── Authentication ── */}
+      <div className="gs-stagger-card" style={{ ...cardStyle, '--i': 0 } as React.CSSProperties}>
+        <h2 className="ui-text" style={{ fontSize: '0.6875rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 'var(--space-sm)' }}>
+          Authentication
+        </h2>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          {/* Status icon */}
+          <div style={{
+            width: '2rem', height: '2rem', borderRadius: '50%', flexShrink: 0,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            background: authStatus === 'active' ? 'rgba(107, 143, 113, 0.15)'
+              : authStatus === 'expired' ? 'rgba(212, 168, 67, 0.15)'
+              : authStatus === 'checking' ? 'var(--bg-tertiary)'
+              : 'rgba(184, 92, 92, 0.15)',
+            fontSize: '0.875rem',
+          }}>
+            {authStatus === 'active' ? '✓' : authStatus === 'checking' ? '⟳' : authStatus === 'expired' ? '!' : '✕'}
+          </div>
+
+          {/* Info */}
+          <div style={{ flex: 1 }}>
+            <div className="ui-text" style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+              {authStatus === 'active' ? 'Claude Max (OAuth)' : authStatus === 'expired' ? 'Token Expired' : authStatus === 'checking' ? 'Checking...' : 'Not Authenticated'}
+            </div>
+            <div className="ui-text" style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
+              {authStatus === 'active' && authExpiry ? `max subscription · expires ${authExpiry}` : authMessage}
+            </div>
+          </div>
+
+          {/* Status badge */}
+          <span className="mono-text" style={{
+            fontSize: '0.6875rem', fontWeight: 600,
+            color: authStatus === 'active' ? 'var(--accent-success, #6b8f71)' : authStatus === 'expired' ? 'var(--accent-warning, #d4a843)' : 'var(--accent-error, #b85c5c)',
+          }}>
+            {authStatus === 'active' ? '● Running' : authStatus === 'expired' ? '● Expired' : authStatus === 'checking' ? '○ Checking' : '● Disconnected'}
+          </span>
+
+          {/* Re-check / Re-auth button */}
+          <button
+            onClick={authStatus === 'active' ? checkAuth : handleReauth}
+            disabled={reauthenticating || authStatus === 'checking'}
+            style={{
+              padding: '0.375rem 0.75rem', borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--border-default)',
+              background: 'none', cursor: reauthenticating ? 'wait' : 'pointer',
+              fontSize: '0.75rem', fontWeight: 500, fontFamily: 'var(--font-ui)',
+              color: authStatus === 'active' ? 'var(--text-secondary)' : 'var(--accent-primary)',
+              opacity: reauthenticating || authStatus === 'checking' ? 0.5 : 1,
+            }}
+          >
+            {reauthenticating ? 'Authenticating...' : authStatus === 'active' ? '↻ Re-check' : '↻ Authenticate'}
+          </button>
+        </div>
+      </div>
 
       {loadError && (
         <div style={{
@@ -245,7 +344,7 @@ export function SettingsView({ onSaved }: Props) {
       )}
 
       {/* ── Audio & Speech ── */}
-      <div style={cardStyle}>
+      <div className="gs-stagger-card" style={{ ...cardStyle, '--i': 1 } as React.CSSProperties}>
         <h2 className="ui-text" style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: 'var(--space-sm)' }}>
           Audio & Speech
         </h2>
@@ -304,7 +403,7 @@ export function SettingsView({ onSaved }: Props) {
       </div>
 
       {/* ── Vision ── */}
-      <div style={cardStyle}>
+      <div className="gs-stagger-card" style={{ ...cardStyle, '--i': 2 } as React.CSSProperties}>
         <h2 className="ui-text" style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: 'var(--space-sm)' }}>
           Vision
         </h2>
@@ -325,7 +424,7 @@ export function SettingsView({ onSaved }: Props) {
       </div>
 
       {/* ── Notion ── */}
-      <div style={cardStyle}>
+      <div className="gs-stagger-card" style={{ ...cardStyle, '--i': 3 } as React.CSSProperties}>
         <h2 className="ui-text" style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: 'var(--space-sm)' }}>
           Notion
         </h2>
@@ -355,7 +454,7 @@ export function SettingsView({ onSaved }: Props) {
       </div>
 
       {/* ── Jira ── */}
-      <div style={cardStyle}>
+      <div className="gs-stagger-card" style={{ ...cardStyle, '--i': 4 } as React.CSSProperties}>
         <h2 className="ui-text" style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: 'var(--space-sm)' }}>
           Jira
         </h2>
@@ -404,7 +503,7 @@ export function SettingsView({ onSaved }: Props) {
       </div>
 
       {/* ── Microsoft (Outlook / Teams) ── */}
-      <div style={cardStyle}>
+      <div className="gs-stagger-card" style={{ ...cardStyle, '--i': 5 } as React.CSSProperties}>
         <h2 className="ui-text" style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: 'var(--space-sm)' }}>
           Microsoft (Outlook / Teams)
         </h2>
@@ -452,7 +551,7 @@ export function SettingsView({ onSaved }: Props) {
           width: '100%', padding: '0.75rem',
           borderRadius: 'var(--radius-sm)',
           background: saving ? 'var(--bg-tertiary)' : 'var(--accent-primary)',
-          color: saving ? 'var(--text-tertiary)' : 'white',
+          color: saving ? 'var(--text-tertiary)' : 'var(--bg-primary)',
           border: 'none', cursor: saving ? 'not-allowed' : 'pointer',
           fontSize: '0.875rem', fontWeight: 500,
           flexShrink: 0,

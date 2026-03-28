@@ -102,7 +102,7 @@ export default function EmailTemplatesView({ onBack }: Props) {
       const doc = previewRef.current.contentDocument;
       if (doc) {
         doc.open();
-        doc.write(`<!DOCTYPE html><html><head><style>body{font-family:system-ui;font-size:14px;color:#333;margin:1rem;}</style></head><body>${preview.htmlBody || '<p style="color:#999;">Template body will appear here...</p>'}</body></html>`);
+        doc.write(`<!DOCTYPE html><html><head><style>body{font-family:system-ui;font-size:14px;color:#2D2A26;margin:1rem;}</style></head><body>${preview.htmlBody || '<p style="color:#9C958E;">Template body will appear here...</p>'}</body></html>`);
         doc.close();
       }
     }
@@ -177,7 +177,7 @@ export default function EmailTemplatesView({ onBack }: Props) {
   };
 
   return (
-    <div className="prism-grid-bg" style={{ padding: '1.5rem', height: '100%', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+    <div className="prism-grid-bg gs-page-enter" style={{ padding: '1.5rem', height: '100%', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexShrink: 0 }}>
         <button
@@ -216,7 +216,7 @@ export default function EmailTemplatesView({ onBack }: Props) {
       {error && (
         <div style={{
           padding: '0.5rem 0.75rem', borderRadius: 'var(--radius-md)',
-          background: 'rgba(184, 92, 92, 0.1)', border: '1px solid rgba(184, 92, 92, 0.2)',
+          background: 'color-mix(in srgb, var(--accent-error) 10%, transparent)', border: '1px solid var(--accent-error)',
           fontSize: '0.75rem', color: 'var(--accent-error)',
         }}>
           {error}
@@ -232,20 +232,21 @@ export default function EmailTemplatesView({ onBack }: Props) {
               No templates yet. Click "+ New Template" to create one.
             </div>
           )}
-          {templates.map((tmpl) => (
+          {templates.map((tmpl, idx) => (
             <button
               key={tmpl.id}
               onClick={() => handleSelect(tmpl)}
-              className="prism-card"
+              className="prism-card gs-stagger-row gs-row-hover"
               style={{
-                padding: '0.5rem 0.625rem', textAlign: 'left', cursor: 'pointer', width: '100%',
+                padding: '0.5rem 0.75rem', textAlign: 'left', cursor: 'pointer', width: '100%',
                 border: selected?.id === tmpl.id ? '1px solid var(--accent-primary)' : '1px solid transparent',
-              }}
+                '--i': Math.min(idx, 14),
+              } as React.CSSProperties}
             >
               <div className="ui-text" style={{ fontSize: '0.8125rem', fontWeight: 500, color: 'var(--text-primary)' }}>
                 {tmpl.name}
               </div>
-              <div className="mono-text" style={{ fontSize: '0.625rem', color: 'var(--text-tertiary)', marginTop: '0.125rem' }}>
+              <div className="mono-text" style={{ fontSize: '0.625rem', color: 'var(--text-tertiary)', marginTop: '0.25rem' }}>
                 {tmpl.variables.length} variable{tmpl.variables.length !== 1 ? 's' : ''} · {timeAgo(tmpl.updated)}
               </div>
             </button>
@@ -287,7 +288,7 @@ export default function EmailTemplatesView({ onBack }: Props) {
                   onClick={handleDelete}
                   style={{
                     padding: '0.375rem 0.5rem', borderRadius: 'var(--radius-sm)',
-                    border: '1px solid rgba(184, 92, 92, 0.3)', background: 'transparent',
+                    border: '1px solid var(--accent-error)', background: 'transparent',
                     color: 'var(--accent-error)', cursor: 'pointer',
                     fontSize: '0.75rem', fontFamily: 'var(--font-ui)',
                   }}
@@ -324,7 +325,7 @@ export default function EmailTemplatesView({ onBack }: Props) {
                   placeholder="<p>Hello {{name}},</p><p>Here is your weekly update...</p>"
                   className="mono-text"
                   style={{
-                    flex: 1, padding: '0.625rem', borderRadius: 'var(--radius-sm)',
+                    flex: 1, padding: '0.75rem', borderRadius: 'var(--radius-sm)',
                     border: '1px solid var(--border-subtle)', background: 'var(--bg-secondary)',
                     color: 'var(--text-primary)', fontSize: '0.75rem', lineHeight: 1.5,
                     resize: 'none', fontFamily: 'var(--font-mono)',
@@ -354,7 +355,7 @@ export default function EmailTemplatesView({ onBack }: Props) {
                   style={{
                     flex: 1, borderRadius: 'var(--radius-sm)',
                     border: '1px solid var(--border-subtle)',
-                    background: '#ffffff',
+                    background: 'var(--bg-elevated)',
                   }}
                 />
               </div>
@@ -364,7 +365,7 @@ export default function EmailTemplatesView({ onBack }: Props) {
             {variables.length > 0 && (
               <div style={{
                 display: 'flex', flexWrap: 'wrap', gap: '0.375rem',
-                padding: '0.5rem 0.625rem', borderRadius: 'var(--radius-sm)',
+                padding: '0.5rem 0.75rem', borderRadius: 'var(--radius-sm)',
                 background: 'var(--bg-tertiary)', flexShrink: 0,
               }}>
                 <span className="mono-text" style={{ fontSize: '0.625rem', color: 'var(--text-tertiary)', alignSelf: 'center' }}>

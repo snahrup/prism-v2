@@ -1,0 +1,302 @@
+[
+  {
+    "id": "TC001",
+    "title": "health_check_returns_service_info",
+    "description": "GET /api/health — verify response contains ok:true, service:'prism-v2', numeric uptime, and numeric timestamp. Confirm status 200."
+  },
+  {
+    "id": "TC002",
+    "title": "health_check_uptime_increases",
+    "description": "GET /api/health twice with 1 second delay. Verify the second response's uptime is greater than the first. Confirms the server is live and uptime is real."
+  },
+  {
+    "id": "TC003",
+    "title": "list_all_agents",
+    "description": "GET /api/agents — response is {ok:true, data:{agents:[...]}}. Verify data.agents is an array of 6 agents. Each agent must have: agentId (string), status (one of 'healthy','degraded','failed','stopped'), errorCount (number), circuitState (string), uptime (number). Expected agent IDs: chat, listener, memory, summary, task, vision."
+  },
+  {
+    "id": "TC004",
+    "title": "get_single_agent_by_id",
+    "description": "GET /api/agents/chat — verify response is {ok:true, data:{...}} with agentId='chat', status, errorCount, circuitState, uptime fields. Then try GET /api/agents/listener, /api/agents/memory, /api/agents/summary, /api/agents/task, /api/agents/vision — all should return 200 with valid agent data."
+  },
+  {
+    "id": "TC005",
+    "title": "get_agent_invalid_id_returns_error",
+    "description": "GET /api/agents/nonexistent — verify response is {ok:false} with appropriate error message and status 404."
+  },
+  {
+    "id": "TC006",
+    "title": "restart_agent",
+    "description": "POST /api/agents/chat/restart — verify response is {ok:true} with status 200. Then GET /api/agents/chat and verify agent is still healthy (restart should recover quickly)."
+  },
+  {
+    "id": "TC007",
+    "title": "list_all_memory_blocks",
+    "description": "GET /api/blocks — verify response contains all 15 memory blocks. Check for blocks: user_profile, meeting_context, active_projects, people_network, screen_context, transcript_summary, coaching, action_items, decisions_made, open_questions, calendar_awareness, communication_threads, strategic_insights, chat_context, digest. Each block should have a label and schema."
+  },
+  {
+    "id": "TC008",
+    "title": "get_single_block_history",
+    "description": "GET /api/blocks/user_profile/history — verify response contains the block state and modification history array. Try with ?limit=5 and verify history array length <= 5."
+  },
+  {
+    "id": "TC009",
+    "title": "get_block_invalid_label",
+    "description": "GET /api/blocks/nonexistent_block/history — verify response handles unknown block gracefully (either 404 or empty result)."
+  },
+  {
+    "id": "TC010",
+    "title": "get_recent_block_modifications",
+    "description": "GET /api/blocks/modifications — verify response contains recent modifications across all blocks. Try with ?limit=10 and verify array length <= 10."
+  },
+  {
+    "id": "TC011",
+    "title": "store_and_retrieve_memory",
+    "description": "POST /api/memory with body {category:'fact', key:'test-key-1', value:'test value for retrieval'}. Verify response is {ok:true}. Then GET /api/memory and verify the stored memory appears in results. Response format is {ok:true, data:{results:[...], total:N}}."
+  },
+  {
+    "id": "TC012",
+    "title": "memory_category_filter",
+    "description": "POST /api/memory with {category:'decision', key:'decision-1', value:'chose TypeScript'}. POST another with {category:'pattern', key:'pattern-1', value:'always use WAL mode'}. GET /api/memory?category=decision — verify only decision-category memories are returned. GET /api/memory?category=pattern — verify only pattern-category memories returned."
+  },
+  {
+    "id": "TC013",
+    "title": "memory_full_text_search",
+    "description": "POST /api/memory with {category:'fact', key:'search-test', value:'the quick brown fox jumps over the lazy dog'}. GET /api/memory/search?q=brown+fox — verify the stored memory is found in search results."
+  },
+  {
+    "id": "TC014",
+    "title": "memory_search_no_results",
+    "description": "GET /api/memory/search?q=zzzznonexistenttermzzzz — verify response returns empty results array, not an error."
+  },
+  {
+    "id": "TC015",
+    "title": "memory_search_missing_query",
+    "description": "GET /api/memory/search (no q parameter) — verify response returns an error or empty results, not a server crash."
+  },
+  {
+    "id": "TC016",
+    "title": "memory_context_aggregation",
+    "description": "GET /api/memory/context — verify response contains aggregated context. Should return markdown-formatted text or structured data."
+  },
+  {
+    "id": "TC017",
+    "title": "delete_memory_by_id",
+    "description": "POST /api/memory with {category:'fact', key:'delete-me', value:'to be deleted'}. Extract the ID from the response. DELETE /api/memory/:id — verify 200 response. GET /api/memory and verify the deleted memory no longer appears."
+  },
+  {
+    "id": "TC018",
+    "title": "delete_nonexistent_memory",
+    "description": "DELETE /api/memory/99999 — verify response handles missing ID gracefully (404 or {ok:false})."
+  },
+  {
+    "id": "TC019",
+    "title": "store_memory_missing_fields",
+    "description": "POST /api/memory with {category:'fact'} (missing key and value) — verify response returns validation error, not 500."
+  },
+  {
+    "id": "TC020",
+    "title": "list_sessions",
+    "description": "GET /api/sessions — verify response returns a list of sessions. Each session should have an ID, status, and timestamps."
+  },
+  {
+    "id": "TC021",
+    "title": "register_session",
+    "description": "POST /api/sessions/register with body {project:'test-project', pid:12345} — verify response contains sessionId and sessionName (animal name). Response format: {ok:true, data:{sessionId, sessionName, registeredAt}}."
+  },
+  {
+    "id": "TC022",
+    "title": "lookup_session_by_name",
+    "description": "First register a session via POST /api/sessions/register. Extract the sessionName from response. GET /api/sessions/by-name/:name — verify it returns the same session data."
+  },
+  {
+    "id": "TC023",
+    "title": "session_heartbeat",
+    "description": "Register a session. POST /api/sessions/:id/heartbeat — verify 200 response. The session should remain in 'active' status."
+  },
+  {
+    "id": "TC024",
+    "title": "end_session",
+    "description": "Register a session. DELETE /api/sessions/:id — verify 200 response. GET /api/sessions and verify the session status is 'ended'."
+  },
+  {
+    "id": "TC025",
+    "title": "session_status_filter",
+    "description": "Register a session (active). End another session (ended). GET /api/sessions?status=active — verify only active sessions returned. GET /api/sessions?status=ended — verify only ended sessions returned."
+  },
+  {
+    "id": "TC026",
+    "title": "lookup_nonexistent_session_name",
+    "description": "GET /api/sessions/by-name/zzz-nonexistent-animal — verify graceful error response (404 or {ok:false})."
+  },
+  {
+    "id": "TC027",
+    "title": "query_observations",
+    "description": "GET /api/observations — verify response contains observation entries. Each should have agentId, type, summary, timestamp. Try with ?limit=5 and verify array length <= 5."
+  },
+  {
+    "id": "TC028",
+    "title": "filter_observations_by_agent",
+    "description": "GET /api/observations?agent=chat — verify all returned observations have agentId='chat'. GET /api/observations?agent=vision — verify agentId='vision'."
+  },
+  {
+    "id": "TC029",
+    "title": "filter_observations_by_type",
+    "description": "GET /api/observations?type=agent-decision — verify all returned observations have type='agent-decision'."
+  },
+  {
+    "id": "TC030",
+    "title": "search_observations",
+    "description": "GET /api/observations/search?q=bootstrap — verify search returns observations matching 'bootstrap' in text."
+  },
+  {
+    "id": "TC031",
+    "title": "observation_stats",
+    "description": "GET /api/observations/stats — verify response contains aggregate counts grouped by agent and/or type. Try with ?hours=1 to limit time window."
+  },
+  {
+    "id": "TC032",
+    "title": "list_all_tools",
+    "description": "GET /api/tools — verify response contains registered tools (expect ~30). Each tool should have a name and category. Check for tool categories: jira, calendar, outlook, teams, notion, desktop, workflow."
+  },
+  {
+    "id": "TC033",
+    "title": "toggle_tool_disable",
+    "description": "GET /api/tools to find a tool name. POST /api/tools/:name/toggle with body {enabled:false} — verify tool is disabled. POST /api/tools/:name/toggle with {enabled:true} — verify tool is re-enabled."
+  },
+  {
+    "id": "TC034",
+    "title": "tool_attachments",
+    "description": "GET /api/tools/attachments — verify response returns tool attachment history (may be empty array if no tools have been attached yet)."
+  },
+  {
+    "id": "TC035",
+    "title": "get_all_config",
+    "description": "GET /api/config — verify response returns configuration key-value pairs."
+  },
+  {
+    "id": "TC036",
+    "title": "set_and_get_config",
+    "description": "PUT /api/config with body {key:'test_setting', value:'test_value'} — verify 200. GET /api/config/test_setting — verify the value is 'test_value'."
+  },
+  {
+    "id": "TC037",
+    "title": "set_config_via_path",
+    "description": "PUT /api/config/another_setting with body {value:'another_value'} — verify 200. GET /api/config/another_setting — verify value matches."
+  },
+  {
+    "id": "TC038",
+    "title": "get_nonexistent_config",
+    "description": "GET /api/config/zzz_nonexistent_key — verify graceful response (null value or 404), not a 500 error."
+  },
+  {
+    "id": "TC039",
+    "title": "send_and_read_messages",
+    "description": "Register a session via POST /api/sessions/register. POST /api/messages with {content:'hello from test', type:'info', fromSession:'<sessionId>'}. GET /api/messages — verify the sent message appears in the list."
+  },
+  {
+    "id": "TC040",
+    "title": "message_query_filters",
+    "description": "POST /api/messages with type:'alert'. POST another with type:'info'. GET /api/messages?type=alert — verify only alert messages returned. GET /api/messages?limit=1 — verify only 1 message returned."
+  },
+  {
+    "id": "TC041",
+    "title": "unread_messages",
+    "description": "Register a session. Send a message targeted at that session. GET /api/messages/unread/:sessionId — verify unread message returned. Call again — verify messages are now marked as read (empty or fewer results)."
+  },
+  {
+    "id": "TC042",
+    "title": "list_actions",
+    "description": "GET /api/actions — verify response returns actions list (may be empty). Check response format: {ok:true, data:{...}}."
+  },
+  {
+    "id": "TC043",
+    "title": "get_nonexistent_action",
+    "description": "GET /api/actions/nonexistent-id — verify graceful error (404 or {ok:false})."
+  },
+  {
+    "id": "TC044",
+    "title": "approve_reject_action_invalid_id",
+    "description": "POST /api/actions/nonexistent-id/approve — verify graceful error. POST /api/actions/nonexistent-id/reject with {reason:'test'} — verify graceful error."
+  },
+  {
+    "id": "TC045",
+    "title": "list_directives",
+    "description": "GET /api/directives — verify response contains registered directive plugins. Expect 31 plugins. Check for known directives: jira, email, teams, calendar, memory, notion, task, agent, rule, desktop, workflow."
+  },
+  {
+    "id": "TC046",
+    "title": "directive_execution_log",
+    "description": "GET /api/directives/log — verify response returns execution history (may be empty). Try with ?limit=5 and verify array length <= 5."
+  },
+  {
+    "id": "TC047",
+    "title": "vision_status",
+    "description": "GET /api/vision/status — verify response contains vision agent status (active/inactive) and last capture info."
+  },
+  {
+    "id": "TC048",
+    "title": "vision_captures_list",
+    "description": "GET /api/vision/captures — verify response returns captures list (may be empty). Try with ?limit=5."
+  },
+  {
+    "id": "TC049",
+    "title": "vision_toggle",
+    "description": "POST /api/vision/toggle with {enabled:false} — verify response acknowledges disable. POST /api/vision/toggle with {enabled:true} — verify re-enable. GET /api/vision/status to confirm state changed."
+  },
+  {
+    "id": "TC050",
+    "title": "sse_event_stream_connects",
+    "description": "Open connection to GET /api/stream/events with Accept:text/event-stream header. Verify the connection is established (status 200) and content-type is text/event-stream. Hold connection open for 2 seconds to receive any heartbeat or initial events, then disconnect."
+  },
+  {
+    "id": "TC051",
+    "title": "404_for_unknown_routes",
+    "description": "GET /api/nonexistent — verify response is {ok:false, error:'Route not found: GET /api/nonexistent'} with status 404."
+  },
+  {
+    "id": "TC052",
+    "title": "cors_headers_present",
+    "description": "Send OPTIONS request to /api/health. Verify Access-Control-Allow-Origin header is present in response. Also verify GET /api/health includes CORS headers."
+  },
+  {
+    "id": "TC053",
+    "title": "memory_crud_full_lifecycle",
+    "description": "Full CRUD workflow: 1) POST /api/memory to create {category:'context', key:'lifecycle-test', value:'initial value'}. 2) GET /api/memory to verify it exists. 3) GET /api/memory/search?q=lifecycle to find it via search. 4) DELETE /api/memory/:id to remove it. 5) GET /api/memory to verify it's gone. All steps must succeed."
+  },
+  {
+    "id": "TC054",
+    "title": "session_full_lifecycle",
+    "description": "Full lifecycle: 1) POST /api/sessions/register {project:'lifecycle-test', pid:99999}. 2) GET /api/sessions/by-name/:name to look it up. 3) POST /api/sessions/:id/heartbeat to keep alive. 4) DELETE /api/sessions/:id to end. 5) GET /api/sessions?status=ended to confirm ended."
+  },
+  {
+    "id": "TC055",
+    "title": "cross_endpoint_message_workflow",
+    "description": "1) Register session A. 2) Register session B. 3) POST /api/messages from session A with content mentioning session B. 4) GET /api/messages/unread/:sessionBId — verify message received. 5) GET /api/messages?fromSession=sessionA — verify message appears in filtered list."
+  },
+  {
+    "id": "TC056",
+    "title": "agent_health_all_six_present",
+    "description": "GET /api/agents — verify exactly 6 agents returned with IDs: chat, listener, memory, summary, task, vision. Verify all have status='healthy' and circuitState='closed' (no failures at startup)."
+  },
+  {
+    "id": "TC057",
+    "title": "observation_log_has_bootstrap_entries",
+    "description": "GET /api/observations — verify at least one observation exists from bootstrap (the system logs a 'bootstrap complete' observation on startup). Check that it has agentId, type, summary, and timestamp fields."
+  },
+  {
+    "id": "TC058",
+    "title": "concurrent_memory_writes",
+    "description": "Send 5 parallel POST requests to /api/memory with different keys. Verify all 5 succeed (no SQLite locking errors). GET /api/memory and verify all 5 entries exist."
+  },
+  {
+    "id": "TC059",
+    "title": "large_memory_value",
+    "description": "POST /api/memory with a value string of 10,000 characters. Verify it stores successfully. GET /api/memory and verify the full value is returned without truncation."
+  },
+  {
+    "id": "TC060",
+    "title": "special_characters_in_memory",
+    "description": "POST /api/memory with value containing special chars: quotes, newlines, unicode, HTML tags, SQL injection attempt ('; DROP TABLE;). Verify it stores and retrieves correctly without errors or data corruption."
+  }
+]

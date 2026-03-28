@@ -189,7 +189,7 @@ export default function TaskBoardView({ onBack }: Props) {
   }
 
   return (
-    <div className="prism-grid-bg flex flex-col gap-4 h-full" style={{ padding: '1.5rem' }}>
+    <div className="prism-grid-bg flex flex-col gap-4 h-full gs-page-enter" style={{ padding: '1.5rem' }}>
       {/* Header stats */}
       <div className="flex items-center gap-4 flex-wrap">
         <div className="flex items-center gap-5" style={{ fontSize: '0.8125rem' }}>
@@ -274,10 +274,11 @@ export default function TaskBoardView({ onBack }: Props) {
                 )}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                   <AnimatePresence mode="popLayout">
-                    {group.map((task) => (
+                    {group.map((task, idx) => (
                       <TaskCard
                         key={task.id}
                         task={task}
+                        index={idx}
                         onUpdate={updateTask}
                         onDismiss={dismissTask}
                         onPushToJira={pushToJira}
@@ -291,7 +292,7 @@ export default function TaskBoardView({ onBack }: Props) {
 
           {filteredTasks.length === 0 && (
             <div className="flex flex-col items-center justify-center gap-4 py-16 text-center">
-              <Inbox className="w-10 h-10" style={{ color: 'var(--text-tertiary)', opacity: 0.2 }} />
+              <Inbox className="w-10 h-10 gs-float" style={{ color: 'var(--text-tertiary)', opacity: 0.2 }} />
               <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
                 {filter === 'all'
                   ? 'No tasks yet. Prism will extract them from your conversations, emails, and screen activity.'
@@ -307,15 +308,14 @@ export default function TaskBoardView({ onBack }: Props) {
 
       {/* Create task overlay */}
       {showCreate && (
-        <div style={{
+        <div className="gs-modal-backdrop" style={{
           position: 'fixed', inset: 0, zIndex: 100,
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          background: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(4px)',
         }} onClick={() => setShowCreate(false)}>
           <motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="prism-card"
+            className="prism-card gs-modal-enter"
             style={{ maxWidth: '420px', width: '100%', padding: '2rem' }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -372,9 +372,10 @@ export default function TaskBoardView({ onBack }: Props) {
 // ── Task Card ──────────────────────────────────────────────────
 
 function TaskCard({
-  task, onUpdate, onDismiss, onPushToJira,
+  task, index = 0, onUpdate, onDismiss, onPushToJira,
 }: {
   task: PrismTask;
+  index?: number;
   onUpdate: (id: string, patch: Partial<Pick<PrismTask, 'status' | 'priority'>>) => void;
   onDismiss: (id: string) => void;
   onPushToJira: (id: string) => void;
@@ -391,7 +392,7 @@ function TaskCard({
       exit={{ opacity: 0, x: -20 }}
       transition={{ duration: 0.2 }}
     >
-      <div className="prism-card group" style={{ padding: '0.75rem', opacity: isDone ? 0.6 : 1 }}>
+      <div className="prism-card group gs-stagger-row gs-row-hover" style={{ '--i': Math.min(index, 14), padding: '0.75rem', opacity: isDone ? 0.6 : 1 } as React.CSSProperties}>
         {/* Top row */}
         <div className="flex items-start gap-2">
           {/* Priority indicator */}
@@ -544,7 +545,7 @@ function TaskCard({
                         <span style={{
                           fontSize: '0.5rem', padding: '0rem 0.25rem',
                           background: evt.actor === 'ai' ? 'var(--agent-memory)' : 'var(--bg-tertiary)',
-                          borderRadius: 'var(--radius-sm)', color: evt.actor === 'ai' ? '#fff' : 'var(--text-tertiary)',
+                          borderRadius: 'var(--radius-sm)', color: evt.actor === 'ai' ? 'var(--text-inverse)' : 'var(--text-tertiary)',
                         }}>{evt.actor}</span>
                         <span className="truncate">{evt.detail}</span>
                       </div>

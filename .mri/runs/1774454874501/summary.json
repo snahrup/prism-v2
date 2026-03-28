@@ -1,0 +1,46 @@
+{
+  "runId": "1774454874501",
+  "status": "converged",
+  "startedAt": 1774454875531,
+  "totalDuration": 87,
+  "iterations": 0,
+  "testsBefore": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0
+  },
+  "testsAfter": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0
+  },
+  "testsFixed": 0,
+  "projectRoot": "C:\\Users\\snahrup\\CascadeProjects\\prism-v2",
+  "suites": [
+    {
+      "name": "playwright",
+      "runner": "playwright",
+      "status": "error",
+      "total": 0,
+      "passed": 0,
+      "failed": 0,
+      "duration": 34
+    },
+    {
+      "name": "jest",
+      "runner": "jest",
+      "status": "error",
+      "total": 0,
+      "passed": 0,
+      "failed": 0,
+      "duration": 23
+    }
+  ],
+  "completedAt": 1774454875618,
+  "visualSummary": {
+    "totalScreenshots": 4,
+    "mismatches": 0,
+    "newScreenshots": 4,
+    "matches": 0
+  }
+}

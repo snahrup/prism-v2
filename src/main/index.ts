@@ -11,6 +11,9 @@
  * ZERO business logic. All intelligence lives in src/core/.
  */
 
+// Load .env before anything reads process.env
+import 'dotenv/config';
+
 import {
   app,
   BrowserWindow,
@@ -42,6 +45,7 @@ import {
 import { initIpcBridge, teardownIpcBridge } from './ipc-bridge';
 import { initAudioBridge, shutdownAudioBridge } from './audio-bridge';
 import { ElectronScreenshotService } from './vision-bridge';
+import { ClaudeVisionOCR } from '../core/integrations/screenshot';
 
 // ── GPU config — prevent crashes while allowing desktop capture ──────
 // disableHardwareAcceleration() prevents GPU process crashes on Windows.
@@ -88,6 +92,7 @@ const DEFAULT_SETTINGS: PrismSettings = {
   deepgramApiKey: process.env.DEEPGRAM_API_KEY ?? '',
   notionApiKey: process.env.NOTION_API_KEY ?? '',
   notionFeedPageId: process.env.NOTION_FEED_PAGE_ID ?? '922e3213037841e38a1434be1ded9c44',
+  openaiApiKey: process.env.OPENAI_API_KEY ?? '',
   defaultMode: 'attentive',
   visionEnabled: true,
   graphragBaseUrl: process.env.GRAPHRAG_BASE_URL ?? 'http://localhost:3000',
@@ -260,6 +265,11 @@ function injectVisionServices(services: CoreServices): void {
   // Inject the ClaudeVisionClient for direct image analysis (screenshot → Claude Vision API)
   if (services.claude) {
     services.agents.vision.setVisionClient(services.claude);
+
+    // Inject real OCR service backed by Claude Vision (replaces MockOCRService)
+    const realOCR = new ClaudeVisionOCR(services.claude);
+    services.agents.vision.setOCRService(realOCR);
+    console.log('[main] ClaudeVisionOCR injected — real OCR via Claude Vision API');
   }
 
   // Also update the screenshot reference in the services bag
@@ -306,8 +316,9 @@ app.whenReady().then(async () => {
   // 5. Create windows
   if (!isWidgetOnly) {
     const mw = createMainWindow();
-    // Open DevTools for debugging — remove once stable
-    mw.webContents.openDevTools({ mode: 'detach' });
+    if (process.env.NODE_ENV === 'development') {
+      mw.webContents.openDevTools({ mode: 'detach' });
+    }
   }
   try {
     console.log('[main] Creating widget window...');
@@ -346,26 +357,28 @@ app.whenReady().then(async () => {
 
   console.log('[Prism v2] Fully initialized and ready');
 
-  // ── Diagnostic: test Agent SDK chat round-trip ──
-  setTimeout(async () => {
-    console.log('[DIAG] Testing chat agent SDK round-trip...');
-    try {
-      let gotText = false;
-      for await (const event of coreServices!.agents.chat.streamChat('Say hello in one sentence.')) {
-        if (event.type === 'text-delta') {
-          if (!gotText) { console.log('[DIAG] ✓ First text-delta received — Agent SDK is WORKING'); gotText = true; }
-          process.stdout.write(event.data);
-        } else if (event.type === 'error') {
-          console.error('[DIAG] ✗ Chat error:', event.data);
-        } else if (event.type === 'complete') {
-          console.log('\n[DIAG] ✓ Chat complete');
+  // ── Diagnostic: test Agent SDK chat round-trip (dev only) ──
+  if (process.env.NODE_ENV === 'development') {
+    setTimeout(async () => {
+      console.log('[DIAG] Testing chat agent SDK round-trip...');
+      try {
+        let gotText = false;
+        for await (const event of coreServices!.agents.chat.streamChat('Say hello in one sentence.')) {
+          if (event.type === 'text-delta') {
+            if (!gotText) { console.log('[DIAG] ✓ First text-delta received — Agent SDK is WORKING'); gotText = true; }
+            process.stdout.write(event.data);
+          } else if (event.type === 'error') {
+            console.error('[DIAG] ✗ Chat error:', event.data);
+          } else if (event.type === 'complete') {
+            console.log('\n[DIAG] ✓ Chat complete');
+          }
         }
+        if (!gotText) console.error('[DIAG] ✗ No text-delta events received — SDK may be broken');
+      } catch (err) {
+        console.error('[DIAG] ✗ Chat agent threw:', err);
       }
-      if (!gotText) console.error('[DIAG] ✗ No text-delta events received — SDK may be broken');
-    } catch (err) {
-      console.error('[DIAG] ✗ Chat agent threw:', err);
-    }
-  }, 5000);
+    }, 5000);
+  }
 });
 
 // ── macOS activate (click dock icon) ──────────────────────────────
@@ -389,45 +402,47 @@ app.on('window-all-closed', () => {
 // ── Before Quit — graceful shutdown ───────────────────────────────
 
 app.on('before-quit', async (event) => {
-  if (!isQuitting && coreServices) {
-    // First time: prevent quit, run shutdown, then quit for real
-    isQuitting = true;
-    event.preventDefault();
+  if (isQuitting) return; // Already shutting down — let the quit proceed
+  if (!coreServices) return; // Nothing to tear down
 
-    console.log('[main] Graceful shutdown starting...');
+  // First time: prevent quit, run shutdown, then quit for real
+  isQuitting = true;
+  event.preventDefault();
 
-    try {
-      // Tear down IPC bridge event subscriptions
-      teardownIpcBridge();
+  console.log('[main] Graceful shutdown starting...');
 
-      // Shut down audio bridge
-      shutdownAudioBridge();
+  try {
+    // Tear down IPC bridge event subscriptions
+    teardownIpcBridge();
 
-      // Stop vision agent
-      coreServices.agents.vision.stop();
+    // Shut down audio bridge
+    shutdownAudioBridge();
 
-      // Shut down core (agents, DB, timers)
-      await shutdownCore(coreServices);
-      coreServices = null;
-    } catch (err) {
-      console.error('[main] Shutdown error:', err);
-    }
+    // Stop vision agent
+    coreServices.agents.vision.stop();
 
-    // Unregister global shortcuts
-    globalShortcut.unregisterAll();
-
-    // Destroy tray
-    if (tray) {
-      tray.destroy();
-      tray = null;
-    }
-
-    // Destroy all windows
-    destroyAllWindows();
-
-    console.log('[main] Graceful shutdown complete — quitting');
-    app.quit();
+    // Shut down core (agents, DB, timers)
+    await shutdownCore(coreServices);
+    coreServices = null;
+  } catch (err) {
+    console.error('[main] Shutdown error:', err);
+    coreServices = null;
   }
+
+  // Unregister global shortcuts
+  globalShortcut.unregisterAll();
+
+  // Destroy tray
+  if (tray) {
+    tray.destroy();
+    tray = null;
+  }
+
+  // Destroy all windows (check each exists and isn't already destroyed)
+  destroyAllWindows();
+
+  console.log('[main] Graceful shutdown complete — quitting');
+  app.quit();
 });
 
 // ── Prevent multiple instances ──────────────────────────────────────

@@ -1,0 +1,3951 @@
+[
+  {
+    "id": "TC001",
+    "title": "App shell loads and displays core layout panes",
+    "description": "Verifies the root app shell renders with sidebar, main content area, and chat panel affordance visible.",
+    "category": "App Shell and Navigation",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"App sidebar\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Main content area\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Chat panel toggle button\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Listening\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Settings\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC002",
+    "title": "Navigate using sidebar to a Prism section view and confirm content changes",
+    "description": "Verifies clicking a sidebar item changes the routed content in the main pane.",
+    "category": "App Shell and Navigation",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Memory\" in the sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Memory\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Main content area\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Actions\" in the sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Actions\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC003",
+    "title": "Collapse and expand the sidebar using the collapse control",
+    "description": "Verifies the sidebar can be collapsed and expanded and remains usable for navigation.",
+    "category": "App Shell and Navigation",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Collapse sidebar\" control"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Collapsed sidebar\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Expand sidebar\" control"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Expanded sidebar\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Overview\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC004",
+    "title": "Open and close the slide-out chat panel",
+    "description": "Verifies the chat panel slides out from the app shell and can be dismissed without breaking the layout.",
+    "category": "App Shell and Navigation",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Chat panel toggle button\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Chat panel\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Close chat panel\" button"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Chat panel\" is not visible"
+      }
+    ]
+  },
+  {
+    "id": "TC005",
+    "title": "Chat panel remains accessible after navigating between views",
+    "description": "Verifies the chat panel can be opened after switching views and the shell remains stable.",
+    "category": "App Shell and Navigation",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Jira Board\" in the sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Jira Board\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Chat panel toggle button\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Chat panel\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Settings\" in the sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Settings\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC006",
+    "title": "Sidebar section headers and items are visible for all navigation groups",
+    "description": "Verifies the sidebar shows the expected grouped navigation sections and key items.",
+    "category": "App Shell and Navigation",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Overview\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Prism\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Integrations\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Communication\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"System\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Scroll to the bottom of the sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Settings\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC007",
+    "title": "Agent/config/memory bootstrap success shows normal state in the shell",
+    "description": "Verifies the UI presents a healthy/normal state when agent/config/memory bootstrap requests succeed.",
+    "category": "App Shell and Navigation",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Agent strip\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Agent health status\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Sidebar navigation\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Main content area\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC008",
+    "title": "Listening view shows transcript empty-state CTA when Deepgram key is missing",
+    "description": "Verifies the Listening view indicates transcription is unavailable and prompts the user to configure Deepgram when no API key is set.",
+    "category": "Listening View (Live Transcript + Analyst Suggestions)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Listening\" in the sidebar navigation."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify page title contains \"Listening\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Configure Deepgram\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Deepgram\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Transcript\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC009",
+    "title": "Deepgram CTA from Listening view takes user to Settings",
+    "description": "Verifies the user can follow the Deepgram configuration call-to-action from Listening to reach Settings.",
+    "category": "Listening View (Live Transcript + Analyst Suggestions)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Listening\" in the sidebar navigation."
+      },
+      {
+        "type": "action",
+        "description": "Click on the \"Configure Deepgram\" call-to-action."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify page title contains \"Settings\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Deepgram\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"API Key\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC010",
+    "title": "Listening view loads transcript panel and suggestion panels when transcription is available",
+    "description": "Verifies core Listening UI sections are present for live transcript and analyst suggestions when transcription is configured.",
+    "category": "Listening View (Live Transcript + Analyst Suggestions)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Listening\" in the sidebar navigation."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Transcript\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Suggestions\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Coaching\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Action items\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC011",
+    "title": "Listening view surfaces analyst suggestions area even before suggestions arrive",
+    "description": "Verifies the suggestions stream container and empty-state.messaging are visible when no suggestions have been received yet.",
+    "category": "Listening View (Live Transcript + Analyst Suggestions)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Listening\" in the sidebar navigation."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Suggestions\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"No suggestions\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Coaching\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Transcript\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC012",
+    "title": "Listening view keeps transcript area visible and stable while switching away and back",
+    "description": "Verifies the transcript panel remains present and the Listening view renders consistently after navigating to another view and returning.",
+    "category": "Listening View (Live Transcript + Analyst Suggestions)",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Listening\" in the sidebar navigation."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Transcript\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Settings\" in the sidebar navigation."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify page title contains \"Settings\"."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Listening\" in the sidebar navigation."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Transcript\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC013",
+    "title": "Chat panel opens and shows an empty-state prompt",
+    "description": "Verifies the persistent slide-out chat panel can be opened and shows an initial empty state when no messages are present.",
+    "category": "Chat Panel (Persistent Slide-out Chat)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on the UI control that opens the Chat Panel (slide-out chat)."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Chat Panel\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Type a message\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Send\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC014",
+    "title": "Send message and receive streamed response that completes",
+    "description": "Verifies sending a message results in incremental streamed assistant text and a visible completion state.",
+    "category": "Chat Panel (Persistent Slide-out Chat)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on the UI control that opens the Chat Panel (slide-out chat)."
+      },
+      {
+        "type": "action",
+        "description": "Type \"Summarize my notes\" into the chat message input field."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Send\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Summarize my notes\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Assistant\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Stop generating\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Stop generating\" is not visible."
+      }
+    ]
+  },
+  {
+    "id": "TC015",
+    "title": "Expandable thinking/reasoning block can be expanded and collapsed",
+    "description": "Verifies reasoning/thinking content is presented in a collapsible UI block and can be toggled by the user.",
+    "category": "Chat Panel (Persistent Slide-out Chat)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on the UI control that opens the Chat Panel (slide-out chat)."
+      },
+      {
+        "type": "action",
+        "description": "Type \"Solve a small logic puzzle and show your reasoning\" into the chat message input field."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Send\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Thinking\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Thinking\" to expand the reasoning block."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Hide\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Hide\" to collapse the reasoning block."
+      }
+    ]
+  },
+  {
+    "id": "TC016",
+    "title": "Tool-use indicator appears for Jira-related request",
+    "description": "Verifies the UI shows a tool-use indicator when the user asks for an action that would invoke a tool integration.",
+    "category": "Chat Panel (Persistent Slide-out Chat)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on the UI control that opens the Chat Panel (slide-out chat)."
+      },
+      {
+        "type": "action",
+        "description": "Type \"Create Jira issue\" into the chat message input field."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Send\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Jira\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Using tool\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Assistant\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC017",
+    "title": "Actionable error shown when Jira tool permission/credentials are missing",
+    "description": "Verifies a Jira-related request can fail gracefully with an actionable error and a Settings link.",
+    "category": "Chat Panel (Persistent Slide-out Chat)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on the UI control that opens the Chat Panel (slide-out chat)."
+      },
+      {
+        "type": "action",
+        "description": "Type \"Create Jira issue\" into the chat message input field."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Send\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Error\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Settings\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on the \"Settings\" link in the error message."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify page title contains \"Settings\"."
+      }
+    ]
+  },
+  {
+    "id": "TC018",
+    "title": "Chat panel remains accessible after navigating to another view and back",
+    "description": "Verifies the chat panel is persistent and can be reopened after switching views using the sidebar/state navigation.",
+    "category": "Chat Panel (Persistent Slide-out Chat)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on the UI control that opens the Chat Panel (slide-out chat)."
+      },
+      {
+        "type": "action",
+        "description": "Type \"Remember this: Project Prism kickoff is Monday\" into the chat message input field."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Send\"."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Settings\" in the sidebar navigation."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify page title contains \"Settings\"."
+      },
+      {
+        "type": "action",
+        "description": "Click on the UI control that opens the Chat Panel (slide-out chat)."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Chat Panel\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC019",
+    "title": "Chat history persists within the session after closing and reopening the chat panel",
+    "description": "Verifies previously sent user text remains visible when the chat panel is closed and reopened in the same session.",
+    "category": "Chat Panel (Persistent Slide-out Chat)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on the UI control that opens the Chat Panel (slide-out chat)."
+      },
+      {
+        "type": "action",
+        "description": "Type \"Summarize my notes\" into the chat message input field."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Send\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Summarize my notes\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on the UI control that closes the Chat Panel."
+      },
+      {
+        "type": "action",
+        "description": "Click on the UI control that opens the Chat Panel (slide-out chat)."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Summarize my notes\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC020",
+    "title": "Floating chat widget displays 'Widget disabled' when widget is not enabled",
+    "description": "Verifies the UI shows a clear disabled state with a link to Settings when the widget cannot be opened due to being disabled or incompletely configured.",
+    "category": "Floating Chat Widget (Acrylic Widget Window)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Floating Chat Widget\" (or \"Widget\") entry point"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Widget disabled\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Settings\" link is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on the \"Settings\" link"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify page title contains \"Settings\""
+      }
+    ]
+  },
+  {
+    "id": "TC021",
+    "title": "Disabled widget state persists across repeated open attempts",
+    "description": "Verifies the app consistently shows the same disabled messaging when the user retries opening the widget multiple times.",
+    "category": "Floating Chat Widget (Acrylic Widget Window)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Floating Chat Widget\" (or \"Widget\") entry point"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Widget disabled\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Close\" (or \"Dismiss\") on the widget disabled message"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Floating Chat Widget\" (or \"Widget\") entry point"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Widget disabled\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC022",
+    "title": "Disabled widget screen provides a clear path to enablement via Settings",
+    "description": "Verifies the disabled-state UI includes guidance and navigation to Settings, and that Settings opens from the link.",
+    "category": "Floating Chat Widget (Acrylic Widget Window)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Floating Chat Widget\" (or \"Widget\") entry point"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Widget disabled\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Settings\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Settings\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Settings\" page header is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC023",
+    "title": "Widget open attempt shows an error message when opening fails (non-Electron environment)",
+    "description": "Verifies a user-visible error is shown when the widget cannot be created (for example, due to missing Electron preload APIs).",
+    "category": "Floating Chat Widget (Acrylic Widget Window)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Floating Chat Widget\" (or \"Widget\") entry point"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Widget disabled\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Settings\" link is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC024",
+    "title": "Widget entry point is discoverable and clickable from the main UI",
+    "description": "Verifies the user can find and click the widget entry point without needing URL navigation.",
+    "category": "Floating Chat Widget (Acrylic Widget Window)",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Floating Chat Widget\" (or \"Widget\") entry point is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Floating Chat Widget\" (or \"Widget\") entry point"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Widget disabled\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC025",
+    "title": "Start Meeting transitions from Prep to Active state",
+    "description": "Verifies clicking Start Meeting begins the meeting session and the UI transitions into an active meeting state.",
+    "category": "Meeting View (Prep / Active / Debrief Lifecycle)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the app root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Meeting\" in the sidebar navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Start Meeting\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Start Meeting\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Active\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Coaching\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC026",
+    "title": "Active meeting shows coaching cards area (even if no cards arrive)",
+    "description": "Verifies the active meeting UI renders the coaching cards section and an appropriate empty/loading state while waiting for coaching cards.",
+    "category": "Meeting View (Prep / Active / Debrief Lifecycle)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the app root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Meeting\" in the sidebar navigation"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Start Meeting\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Active\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Coaching cards\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Waiting\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC027",
+    "title": "End meeting transitions to Debrief state",
+    "description": "Verifies an active meeting can be ended and the UI transitions to a post-meeting debrief/digest view.",
+    "category": "Meeting View (Prep / Active / Debrief Lifecycle)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the app root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Meeting\" in the sidebar navigation"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Start Meeting\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Active\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"End Meeting\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Debrief\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC028",
+    "title": "Debrief shows digest generation section after meeting ends",
+    "description": "Verifies the post-meeting UI includes a digest/summary generation area and presents visible status/content placeholders.",
+    "category": "Meeting View (Prep / Active / Debrief Lifecycle)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the app root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Meeting\" in the sidebar navigation"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Start Meeting\""
+      },
+      {
+        "type": "action",
+        "description": "Click on \"End Meeting\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Debrief\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Meeting digest\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Generating\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC029",
+    "title": "Meeting view remains usable when coaching cards do not appear (Electron listener unavailable)",
+    "description": "Verifies the Meeting UI does not break and remains navigable when coaching cards never arrive (e.g., running outside Electron preload context).",
+    "category": "Meeting View (Prep / Active / Debrief Lifecycle)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the app root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Meeting\" in the sidebar navigation"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Start Meeting\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Active\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Coaching cards\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"End Meeting\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Debrief\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC030",
+    "title": "Cortex View shows Insights and Hypotheses panels on initial load",
+    "description": "Verifies the Cortex View renders its two-panel layout and the Insights list area is visible.",
+    "category": "Cortex View (Insights & Hypotheses)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Cortex\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Insights\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Hypotheses\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Insights list\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Hypotheses tracker list\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC031",
+    "title": "Insights list loads with existing items when snapshot data is available",
+    "description": "Verifies the Insights panel populates with at least one existing insight item after initial data load.",
+    "category": "Cortex View (Insights & Hypotheses)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Cortex\" in the sidebar navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Insights\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Wait for element \"Insight list item\" to appear"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Insight list item\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Insight timestamp\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC032",
+    "title": "New insight event appears at the top of the Insights list in real time",
+    "description": "Verifies that when a new insight is received, the UI inserts it at the top of the list.",
+    "category": "Cortex View (Insights & Hypotheses)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Cortex\" in the sidebar navigation"
+      },
+      {
+        "type": "action",
+        "description": "Wait for element \"Insight list item\" to appear"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"First insight list item\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Wait for text \"New insight\" to be visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"New insight\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"New insight\" is visible in the first insight list item position"
+      }
+    ]
+  },
+  {
+    "id": "TC033",
+    "title": "Insights filter reduces visible insights to a selected type",
+    "description": "Verifies that applying a filter in the Insights panel changes the visible results.",
+    "category": "Cortex View (Insights & Hypotheses)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Cortex\" in the sidebar navigation"
+      },
+      {
+        "type": "action",
+        "description": "Wait for element \"Insights filter\" to appear"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Insights filter\""
+      },
+      {
+        "type": "action",
+        "description": "Select \"High confidence\" from dropdown"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"High confidence\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Insight list item\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC034",
+    "title": "Clearing Insights filter restores the unfiltered insights list",
+    "description": "Verifies the Insights list returns to showing all available items after the filter is cleared.",
+    "category": "Cortex View (Insights & Hypotheses)",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Cortex\" in the sidebar navigation"
+      },
+      {
+        "type": "action",
+        "description": "Wait for element \"Insights filter\" to appear"
+      },
+      {
+        "type": "action",
+        "description": "Select \"High confidence\" from dropdown"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Clear filter\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"All\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Insight list item\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC035",
+    "title": "Empty-state handling: no insights available and Retry button appears",
+    "description": "Verifies that when insights cannot be loaded, the UI shows a friendly empty state and a Retry action.",
+    "category": "Cortex View (Insights & Hypotheses)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Cortex\" in the sidebar navigation"
+      },
+      {
+        "type": "action",
+        "description": "Wait for text \"No insights available\" to be visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"No insights available\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Retry\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Insights\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC036",
+    "title": "Retry from empty state attempts reload and returns to populated list if available",
+    "description": "Verifies the Retry button re-attempts loading and the Insights list becomes visible when data is available.",
+    "category": "Cortex View (Insights & Hypotheses)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Cortex\" in the sidebar navigation"
+      },
+      {
+        "type": "action",
+        "description": "Wait for element \"Retry\" to appear"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Retry\""
+      },
+      {
+        "type": "action",
+        "description": "Wait for element \"Insight list item\" to appear"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Insight list item\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"No insights available\" is not visible"
+      }
+    ]
+  },
+  {
+    "id": "TC037",
+    "title": "Hypotheses tracker is visible and can be filtered independently from Insights",
+    "description": "Verifies the Hypotheses panel remains visible and usable when interacting with Insights filters.",
+    "category": "Cortex View (Insights & Hypotheses)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Cortex\" in the sidebar navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Hypotheses\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Insights filter\""
+      },
+      {
+        "type": "action",
+        "description": "Select \"High confidence\" from dropdown"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Hypotheses tracker list\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Hypothesis list item\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC038",
+    "title": "View Memory screen shows exactly 15 memory blocks",
+    "description": "Verifies the Memory view renders a list of 15 memory blocks with visible block entries.",
+    "category": "Memory View (15 Memory Blocks & History)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Memory\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Memory\" in the sidebar navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Memory Blocks\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"15\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"memory block list\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC039",
+    "title": "Each memory block displays ownership and persistence scope fields",
+    "description": "Verifies a memory block card shows ownership and persistence scope information in the UI.",
+    "category": "Memory View (15 Memory Blocks & History)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Memory\" in the sidebar navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"memory block list\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on the first memory block in the list"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Owner\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Scope\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC040",
+    "title": "Modification history panel loads and shows recent changes (limit 20)",
+    "description": "Verifies the Memory view shows a modification history area with recent items visible.",
+    "category": "Memory View (15 Memory Blocks & History)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Memory\" in the sidebar navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"History\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Wait for element \"history list\" to be visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"history list\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"history item\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC041",
+    "title": "Edit a memory block and save changes successfully",
+    "description": "Verifies a user can edit a memory block, save it, and see the updated content displayed.",
+    "category": "Memory View (15 Memory Blocks & History)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Memory\" in the sidebar navigation"
+      },
+      {
+        "type": "action",
+        "description": "Click on the first memory block in the list"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Edit\""
+      },
+      {
+        "type": "action",
+        "description": "Type \"Updated memory content\" into the memory block text field"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Save\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Updated memory content\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC042",
+    "title": "Saving an edited block adds an entry to modification history",
+    "description": "Verifies that after saving a memory block, a new history entry reflecting the change appears.",
+    "category": "Memory View (15 Memory Blocks & History)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Memory\" in the sidebar navigation"
+      },
+      {
+        "type": "action",
+        "description": "Click on the first memory block in the list"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Edit\""
+      },
+      {
+        "type": "action",
+        "description": "Type \"History check update\" into the memory block text field"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Save\""
+      },
+      {
+        "type": "action",
+        "description": "Scroll to the \"History\" section"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"History check update\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC043",
+    "title": "Edited block triggers a visible memory observation entry",
+    "description": "Verifies that after editing a block, an observation indicating the block was modified is visible in the UI (if the app surfaces observations).",
+    "category": "Memory View (15 Memory Blocks & History)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Memory\" in the sidebar navigation"
+      },
+      {
+        "type": "action",
+        "description": "Click on the first memory block in the list"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Edit\""
+      },
+      {
+        "type": "action",
+        "description": "Type \"Observation trigger update\" into the memory block text field"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Save\""
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Observations\" in the sidebar navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"block modified\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC044",
+    "title": "Validation error shown when saving an invalid memory block update",
+    "description": "Verifies the UI shows a validation error and does not apply changes when the update payload is invalid.",
+    "category": "Memory View (15 Memory Blocks & History)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Memory\" in the sidebar navigation"
+      },
+      {
+        "type": "action",
+        "description": "Click on the first memory block in the list"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Edit\""
+      },
+      {
+        "type": "action",
+        "description": "Type \"\" into the memory block text field"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Save\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Validation\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Save\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC045",
+    "title": "Task Board loads and shows extracted tasks list (happy path)",
+    "description": "Verifies the Actions/Task Board view renders and displays a list of tasks when tasks exist.",
+    "category": "Actions / Task Board View (Ambient Tasks & Kanban)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Actions\" in the left sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Actions\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Task board\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify at least one task card is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"To Do\" column is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"In Progress\" column is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC046",
+    "title": "Move a task from To Do to In Progress using board controls (non-drag alternative)",
+    "description": "Verifies a task can be transitioned to In Progress without relying on drag-and-drop interactions.",
+    "category": "Actions / Task Board View (Ambient Tasks & Kanban)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Actions\" in the left sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify at least one task card is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on the first visible task card"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Task details\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on the task status control"
+      },
+      {
+        "type": "action",
+        "description": "Select \"In Progress\" from the status dropdown"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the task card is visible under the \"In Progress\" column"
+      }
+    ]
+  },
+  {
+    "id": "TC047",
+    "title": "Task Board shows empty state when there are no tasks",
+    "description": "Verifies the UI displays an appropriate empty state when no tasks are available to show.",
+    "category": "Actions / Task Board View (Ambient Tasks & Kanban)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Actions\" in the left sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Task board\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"No tasks\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"No new tasks\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC048",
+    "title": "Trigger task extraction that yields no tasks and shows 'No new tasks' state",
+    "description": "Verifies the 'no tasks found' extraction result is reflected in the UI as an empty/no-new-tasks state.",
+    "category": "Actions / Task Board View (Ambient Tasks & Kanban)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Actions\" in the left sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Task board\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Extract tasks\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Extracting\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"No new tasks\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC049",
+    "title": "Approve or activate a task from task details (status becomes active)",
+    "description": "Verifies that approving/activating a task updates its status and the board reflects the change.",
+    "category": "Actions / Task Board View (Ambient Tasks & Kanban)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Actions\" in the left sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify at least one task card is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on the first visible task card"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Task details\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Approve\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"In Progress\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the task card is visible under the \"In Progress\" column"
+      }
+    ]
+  },
+  {
+    "id": "TC050",
+    "title": "Real-time update appears after extraction (board refreshes without full reload)",
+    "description": "Verifies the board updates to show newly extracted tasks after an extraction action, without navigating away.",
+    "category": "Actions / Task Board View (Ambient Tasks & Kanban)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Actions\" in the left sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Task board\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Extract tasks\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Extracting\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify either a new task card is visible or text \"No new tasks\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC051",
+    "title": "Task Board remains usable after a failed sync indicator (graceful UI)",
+    "description": "Verifies that if a sync-related error/empty state is shown, the board still renders core columns and allows viewing tasks.",
+    "category": "Actions / Task Board View (Ambient Tasks & Kanban)",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Actions\" in the left sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"To Do\" column is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"In Progress\" column is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Done\" column is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify either text \"Sync\" is visible or a sync status indicator element is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on the first visible task card (if present)"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Task details\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC052",
+    "title": "Test connection button triggers a visible connection result message",
+    "description": "Verifies the 'Test connection' button produces a visible success or failure result message on the Jira Board view.",
+    "category": "Jira Board View (Full Jira Integration)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Jira\" in the left sidebar."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Test connection\" button is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Test connection\" button."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Connection\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Success\" is visible or Verify text \"Failed\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC053",
+    "title": "Connect Jira CTA opens Jira connection/settings surface",
+    "description": "Verifies the 'Connect Jira' call-to-action navigates the user to a UI surface where Jira connection details can be configured.",
+    "category": "Jira Board View (Full Jira Integration)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Jira\" in the left sidebar."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Connect Jira\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Connect Jira\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Jira\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Base URL\" is visible or Verify text \"API token\" is visible or Verify text \"Email\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC054",
+    "title": "Calendar view allows switching between Agenda, Day, and Week modes",
+    "description": "Verifies the Calendar UI mode toggles are present and switching modes updates the visible view state.",
+    "category": "Calendar View (Outlook / MS Graph)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Calendar\" in the sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Agenda\" mode"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Agenda\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Day\" mode"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Day\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Week\" mode"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Week\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC055",
+    "title": "Calendar view shows a safe empty state when no events are available",
+    "description": "Verifies the Calendar view displays a user-friendly empty or no-data state rather than crashing when events are not shown.",
+    "category": "Calendar View (Outlook / MS Graph)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Calendar\" in the sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Day\" mode"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Calendar content area\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"No events\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Create event\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC056",
+    "title": "Accepting a calendar event updates its response status in the UI",
+    "description": "Verifies that accepting an event from the Calendar view visibly updates the event's response status.",
+    "category": "Calendar View (Outlook / MS Graph)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Calendar\" in the sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Click on the first visible calendar event in the list or grid"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Event details\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Accept\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Accepted\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC057",
+    "title": "Event response actions are not shown for read-only or unavailable events",
+    "description": "Verifies the UI does not show response buttons when an event cannot be responded to (e.g., read-only or non-meeting item) and instead shows an appropriate message/state.",
+    "category": "Calendar View (Outlook / MS Graph)",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Calendar\" in the sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Click on a visible calendar item that is marked as read-only or informational (if present)"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Event details\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Accept\" is not visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Decline\" is not visible"
+      }
+    ]
+  },
+  {
+    "id": "TC058",
+    "title": "Create event entry point is available from Calendar view",
+    "description": "Verifies that the Calendar view provides a visible and accessible way to start creating an event.",
+    "category": "Calendar View (Outlook / MS Graph)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Calendar\" in the sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Create event\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Create event\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"New event\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Title\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC059",
+    "title": "New event form validates required fields before checking availability or saving",
+    "description": "Verifies that attempting to proceed with an incomplete event form surfaces visible validation feedback.",
+    "category": "Calendar View (Outlook / MS Graph)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Calendar\" in the sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Create event\""
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Check availability\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Title is required\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Start time\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC060",
+    "title": "Free/busy visualization appears after availability check for a new event (when available)",
+    "description": "Verifies the UI shows free/busy visualization after running availability checking from the new event flow.",
+    "category": "Calendar View (Outlook / MS Graph)",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Calendar\" in the sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Create event\""
+      },
+      {
+        "type": "action",
+        "description": "Type \"Focus time\" into \"Title\" field"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Check availability\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Free/Busy\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Availability chart\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC061",
+    "title": "Open Workflows view and verify it loads a workflows list with status column",
+    "description": "Verifies the Workflows view can be opened and shows a list area with workflow status/last-run information visible to the user.",
+    "category": "Workflows View (Automation Management)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page (the main Prism v2 window)."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Sidebar\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Workflows\" in the sidebar."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Workflows\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Workflows list\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Last run\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC062",
+    "title": "Execute a workflow from the list and confirm a running status is shown",
+    "description": "Verifies executing a workflow from the Workflows view results in visible UI feedback that an execution has started (running/in progress).",
+    "category": "Workflows View (Automation Management)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page (the main Prism v2 window)."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Workflows\" in the sidebar."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Workflows list\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on the first workflow in the list to open its details panel or row actions."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Run\" (or \"Execute\") for that workflow."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Running\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Execution\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC063",
+    "title": "After running a workflow, verify execution history shows a new entry",
+    "description": "Verifies that triggering a workflow adds a visible entry in the workflow execution history list.",
+    "category": "Workflows View (Automation Management)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page (the main Prism v2 window)."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Workflows\" in the sidebar."
+      },
+      {
+        "type": "action",
+        "description": "Click on the first workflow in the list to open its details."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Run\" (or \"Execute\")."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"History\" (or \"Execution history\") in the workflow details."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Execution history list\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify that an execution entry with text \"Running\" or \"In progress\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC064",
+    "title": "Verify workflow history updates from running to a terminal status",
+    "description": "Verifies that the history view updates to show a completed/failed state after an execution finishes.",
+    "category": "Workflows View (Automation Management)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page (the main Prism v2 window)."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Workflows\" in the sidebar."
+      },
+      {
+        "type": "action",
+        "description": "Click on the first workflow in the list to open its details."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Run\" (or \"Execute\")."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"History\" (or \"Execution history\")."
+      },
+      {
+        "type": "action",
+        "description": "Wait for the execution entry status text to change from \"Running\" to another status."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify that the execution entry shows text \"Succeeded\" or \"Completed\" or \"Failed\"."
+      }
+    ]
+  },
+  {
+    "id": "TC065",
+    "title": "Attempt to execute a workflow when the workflows tool is disabled and verify permission error",
+    "description": "Verifies the UI shows a permission/forbidden error if executing a workflow is blocked because the tool is disabled.",
+    "category": "Workflows View (Automation Management)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page (the main Prism v2 window)."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Workflows\" in the sidebar."
+      },
+      {
+        "type": "action",
+        "description": "Click on the first workflow in the list to open its details or row actions."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Run\" (or \"Execute\")."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Permission\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Forbidden\" or \"403\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Enable\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC066",
+    "title": "From permission error, navigate to Settings via the provided link and verify Settings view is shown",
+    "description": "Verifies the permission error state provides a working navigation link to Settings to enable the workflows tool.",
+    "category": "Workflows View (Automation Management)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page (the main Prism v2 window)."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Workflows\" in the sidebar."
+      },
+      {
+        "type": "action",
+        "description": "Click on the first workflow in the list to open its details or row actions."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Run\" (or \"Execute\")."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Enable workflow tool\" (or similar enable wording) is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on the link/button that says \"Settings\" or \"Enable in Settings\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Settings\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC067",
+    "title": "Workflows view handles empty list state gracefully",
+    "description": "Verifies that when there are no workflows available, the view shows an empty state message rather than a broken UI.",
+    "category": "Workflows View (Automation Management)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page (the main Prism v2 window)."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Workflows\" in the sidebar."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Workflows\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify that an empty-state message such as \"No workflows\" or \"Create your first workflow\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Workflows list\" is not visible or is visibly empty."
+      }
+    ]
+  },
+  {
+    "id": "TC068",
+    "title": "Refresh workflows list and verify last-run status values are visible after reload",
+    "description": "Verifies that the Workflows view can refresh/reload and still display last-run status information for workflows.",
+    "category": "Workflows View (Automation Management)",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page (the main Prism v2 window)."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Workflows\" in the sidebar."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Workflows list\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Refresh\" (or a reload icon/button) in the Workflows view."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Last run\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify that at least one workflow row shows a visible last-run status value (such as \"Never\", a timestamp, or a status label)."
+      }
+    ]
+  },
+  {
+    "id": "TC069",
+    "title": "Vision unavailable message is shown in standalone browser context",
+    "description": "Verifies the Vision View clearly indicates Vision features are unavailable when Electron desktop capture is not present.",
+    "category": "Vision View (Screen Capture & OCR)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Sidebar\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Vision\" in the sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Vision\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Vision unavailable in browser\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"run the full Electron app\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC070",
+    "title": "Vision controls are present but non-functional in browser context",
+    "description": "Verifies core Vision UI controls render and the page does not break even if Vision cannot run in a browser.",
+    "category": "Vision View (Screen Capture & OCR)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Vision\" in the sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Vision controls\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Capture history\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Capture now\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Enable Vision\" or \"Start capture\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC071",
+    "title": "Capture history area shows empty state when no captures are available",
+    "description": "Verifies the Vision View provides a clear empty state for capture history when no capture events have occurred.",
+    "category": "Vision View (Screen Capture & OCR)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Vision\" in the sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Capture history\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"No captures\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC072",
+    "title": "Vision View shows last capture status area (if present) without crashing",
+    "description": "Verifies any status section (e.g., active state/last capture) renders safely even when status cannot be retrieved in browser context.",
+    "category": "Vision View (Screen Capture & OCR)",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Vision\" in the sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Status\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Last capture\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC073",
+    "title": "Scrolling through Vision View does not hide critical guidance text",
+    "description": "Verifies guidance about Vision being unavailable remains discoverable when the user scrolls through the Vision page.",
+    "category": "Vision View (Screen Capture & OCR)",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Vision\" in the sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Vision unavailable in browser\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Scroll to the bottom of the Vision View"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Vision unavailable in browser\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC074",
+    "title": "Generate digest from sample transcript and render markdown output",
+    "description": "Verifies the digest generation pipeline can be started and finishes with visible markdown content rendered in the Digest View UI.",
+    "category": "Digest View (Session Digest Generation & Export)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Digest\" in the left sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Session Digest\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Fill \"Sample transcript\" into the \"Transcript\" text area"
+      },
+      {
+        "type": "action",
+        "description": "Fill \"Sample conversation context\" into the \"Conversation\" text area"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Generate Digest\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Generating\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Digest markdown preview\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC075",
+    "title": "Digest pipeline shows progress states while generation runs",
+    "description": "Verifies the UI displays intermediate pipeline/progress indicators during digest generation.",
+    "category": "Digest View (Session Digest Generation & Export)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Digest\" in the left sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Fill \"Short transcript for progress test\" into the \"Transcript\" text area"
+      },
+      {
+        "type": "action",
+        "description": "Fill \"Short conversation\" into the \"Conversation\" text area"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Generate Digest\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Starting\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"In progress\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Complete\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC076",
+    "title": "Retry after digest generation failure shows failure message and allows reattempt",
+    "description": "Verifies that when generation fails, the UI shows a failure message and a Retry action that can be used to start generation again.",
+    "category": "Digest View (Session Digest Generation & Export)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Digest\" in the left sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Fill \"Trigger failure condition transcript\" into the \"Transcript\" text area"
+      },
+      {
+        "type": "action",
+        "description": "Fill \"Trigger failure condition conversation\" into the \"Conversation\" text area"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Generate Digest\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Digest generation failed\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Retry\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Retry\""
+      }
+    ]
+  },
+  {
+    "id": "TC077",
+    "title": "Generate button remains disabled until required fields are provided",
+    "description": "Verifies the Digest View prevents generation when required input fields are empty and enables generation once populated.",
+    "category": "Digest View (Session Digest Generation & Export)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Digest\" in the left sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Generate Digest\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Transcript is required\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Fill \"Only transcript filled\" into the \"Transcript\" text area"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Conversation is required\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Fill \"Now conversation filled\" into the \"Conversation\" text area"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Generate Digest\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC078",
+    "title": "Second generate run replaces previous digest output",
+    "description": "Verifies running generation again updates the displayed digest content instead of leaving stale output.",
+    "category": "Digest View (Session Digest Generation & Export)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Digest\" in the left sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Fill \"First transcript\" into the \"Transcript\" text area"
+      },
+      {
+        "type": "action",
+        "description": "Fill \"First conversation\" into the \"Conversation\" text area"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Generate Digest\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Digest markdown preview\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Fill \"Second transcript with different wording\" into the \"Transcript\" text area"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Generate Digest\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Second transcript\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC079",
+    "title": "Failure state does not show export controls",
+    "description": "Verifies that when digest generation fails, markdown preview and export/copy controls are not shown as available output.",
+    "category": "Digest View (Session Digest Generation & Export)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Digest\" in the left sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Fill \"Transcript to induce failure\" into the \"Transcript\" text area"
+      },
+      {
+        "type": "action",
+        "description": "Fill \"Conversation to induce failure\" into the \"Conversation\" text area"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Generate Digest\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Digest generation failed\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Export\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Digest markdown preview\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC080",
+    "title": "Save Deepgram API key successfully and see confirmation",
+    "description": "Verifies a user can update the Deepgram API key in Settings, save, and see a visible success confirmation state.",
+    "category": "Settings View (API Keys & Preferences)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Settings\" in the sidebar."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Settings\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Fill \"test-deepgram-key-123\" into the \"Deepgram API Key\" field."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Save\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Saved\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Deepgram\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC081",
+    "title": "Jira API token save failure shows error and does not overwrite existing saved state",
+    "description": "Verifies an invalid Jira API token triggers a visible error and the UI does not present the invalid token as successfully saved.",
+    "category": "Settings View (API Keys & Preferences)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Settings\" in the sidebar."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Jira\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Fill \"invalid\" into the \"Jira API Token\" field."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Save\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Error\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Jira API Token\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC082",
+    "title": "Save multiple API keys together (Anthropic + ElevenLabs)",
+    "description": "Verifies multiple key fields can be edited and saved in one action with a visible success confirmation.",
+    "category": "Settings View (API Keys & Preferences)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Settings\" in the sidebar."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"API Keys\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Fill \"test-anthropic-key-abc\" into the \"Anthropic API Key\" field."
+      },
+      {
+        "type": "action",
+        "description": "Fill \"test-elevenlabs-key-xyz\" into the \"ElevenLabs API Key\" field."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Save\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Saved\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC083",
+    "title": "Saving with an empty Deepgram key is blocked or shows an error",
+    "description": "Verifies clearing the Deepgram key and saving results in a visible validation error or save failure message.",
+    "category": "Settings View (API Keys & Preferences)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Settings\" in the sidebar."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Deepgram API Key\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Fill \"\" into the \"Deepgram API Key\" field."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Save\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Error\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Deepgram API Key\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC084",
+    "title": "Toggle Audio preference and save",
+    "description": "Verifies an audio-related preference toggle can be changed and saved with a visible success confirmation.",
+    "category": "Settings View (API Keys & Preferences)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Settings\" in the sidebar."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Audio\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on the \"Audio\" toggle."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Save\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Saved\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC085",
+    "title": "Toggle Vision preference and save",
+    "description": "Verifies a vision-related preference toggle can be changed and saved with a visible success confirmation.",
+    "category": "Settings View (API Keys & Preferences)",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Settings\" in the sidebar."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Vision\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on the \"Vision\" toggle."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Save\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Saved\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC086",
+    "title": "Enter Outlook Tenant ID and Client ID and save preferences",
+    "description": "Verifies Outlook configuration fields can be edited and saved with a visible success confirmation.",
+    "category": "Settings View (API Keys & Preferences)",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Settings\" in the sidebar."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Outlook\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Fill \"test-tenant-id-0000\" into the \"Tenant ID\" field."
+      },
+      {
+        "type": "action",
+        "description": "Fill \"test-client-id-1111\" into the \"Client ID\" field."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Save\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Saved\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC087",
+    "title": "Unsaved changes do not show success until Save is clicked",
+    "description": "Verifies editing a setting does not immediately show a success message until the user explicitly saves.",
+    "category": "Settings View (API Keys & Preferences)",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Settings\" in the sidebar."
+      },
+      {
+        "type": "action",
+        "description": "Fill \"test-deepgram-key-not-saved\" into the \"Deepgram API Key\" field."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Saved\" is not visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Save\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Saved\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC088",
+    "title": "Activity View loads recent observations and displays a timeline",
+    "description": "Verifies the Activity View shows a populated recent observations timeline after initial load.",
+    "category": "Activity View (Observation Log & Audit Trail)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Activity\" in the sidebar navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify page title contains \"Activity\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Observation Log\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Timeline\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Observation entry\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC089",
+    "title": "Activity View shows empty state when there are no recent observations",
+    "description": "Verifies the Activity View handles a no-data scenario by showing an empty state message instead of a broken timeline.",
+    "category": "Activity View (Observation Log & Audit Trail)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Activity\" in the sidebar navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify page title contains \"Activity\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Observation Log\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"No observations\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Timeline\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC090",
+    "title": "Filter observations by agent and see the timeline update",
+    "description": "Verifies that selecting an agent filter updates the visible observation entries to match the chosen agent.",
+    "category": "Activity View (Observation Log & Audit Trail)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Activity\" in the sidebar navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Agent\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Select \"listener\" from dropdown \"Agent\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"listener\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Observation entry\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC091",
+    "title": "Filter observations by type and see only matching entries",
+    "description": "Verifies that selecting an observation type filter narrows the timeline entries to the selected type.",
+    "category": "Activity View (Observation Log & Audit Trail)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Activity\" in the sidebar navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Type\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Select \"agent-message\" from dropdown \"Type\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"agent-message\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Observation entry\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC092",
+    "title": "Real-time streaming appends new observation entries to the timeline",
+    "description": "Verifies the UI appends new entries as streaming observation events arrive.",
+    "category": "Activity View (Observation Log & Audit Trail)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Activity\" in the sidebar navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Live\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Live\" toggle"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Streaming\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"New observation entry\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC093",
+    "title": "Real-time streaming can be paused and stops appending entries",
+    "description": "Verifies that pausing the live stream prevents new entries from being appended while paused.",
+    "category": "Activity View (Observation Log & Audit Trail)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Activity\" in the sidebar navigation"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Live\" toggle"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Streaming\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Pause\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Paused\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"New observation entry\" is not visible"
+      }
+    ]
+  },
+  {
+    "id": "TC094",
+    "title": "Invalid timestamp in 'since' input shows validation error and blocks refresh",
+    "description": "Verifies that an invalid 'since' timestamp triggers a visible input validation error prompting correction.",
+    "category": "Activity View (Observation Log & Audit Trail)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Activity\" in the sidebar navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Since\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Type \"invalid-timestamp\" into field \"Since\""
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Refresh\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Invalid timestamp\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC095",
+    "title": "Correcting an invalid 'since' timestamp clears the error and loads results",
+    "description": "Verifies that after an invalid 'since' entry, providing a valid timestamp clears the error and refreshes the timeline.",
+    "category": "Activity View (Observation Log & Audit Trail)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Activity\" in the sidebar navigation"
+      },
+      {
+        "type": "action",
+        "description": "Type \"invalid-timestamp\" into field \"Since\""
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Refresh\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Invalid timestamp\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Type \"2026-02-21T10:00:00Z\" into field \"Since\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Invalid timestamp\" is not visible"
+      }
+    ]
+  },
+  {
+    "id": "TC096",
+    "title": "Activity View supports limiting results to 50 items",
+    "description": "Verifies the UI can request and show up to 50 recent observations when a limit control is set to 50.",
+    "category": "Activity View (Observation Log & Audit Trail)",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Activity\" in the sidebar navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Limit\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Select \"50\" from dropdown \"Limit\""
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Refresh\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Observation entry\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC097",
+    "title": "Task extraction surfaces a clear message when Electron preload is unavailable",
+    "description": "Verifies the app gracefully informs the user that task extraction cannot run when the Electron preload API is not present in a standalone browser context.",
+    "category": "Task Agent / Tasks Preload (Extraction & Real-time Task Events)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Sidebar\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Tasks\" in the sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"TaskBoard\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Electron\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"preload\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC098",
+    "title": "Triggering task extraction does not crash UI when preload API is missing",
+    "description": "Verifies attempting to start task extraction without window.prism available does not break the Tasks UI and shows an error state.",
+    "category": "Task Agent / Tasks Preload (Extraction & Real-time Task Events)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Tasks\" in the sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"TaskBoard\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Extract tasks\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Extraction failed\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"TaskBoard\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC099",
+    "title": "New tasks event shows a visible 'no tasks yet' empty state before extraction",
+    "description": "Verifies the Tasks view renders a stable empty state prior to receiving any tasks:new events.",
+    "category": "Task Agent / Tasks Preload (Extraction & Real-time Task Events)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Tasks\" in the sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"TaskBoard\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"No tasks\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Extract\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC100",
+    "title": "Malformed extraction input shows an error banner/message in Tasks UI",
+    "description": "Verifies the UI surfaces an extraction error when the extraction request payload is malformed (or cannot be processed).",
+    "category": "Task Agent / Tasks Preload (Extraction & Real-time Task Events)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Tasks\" in the sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Advanced\""
+      },
+      {
+        "type": "action",
+        "description": "Type \"{\" into \"Transcript chunk\""
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Run extraction\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Malformed\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"error\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC101",
+    "title": "Extraction error path shows an observation/logging confirmation in UI",
+    "description": "Verifies that when extraction fails, the UI shows a visible indication that an observation/log entry was captured.",
+    "category": "Task Agent / Tasks Preload (Extraction & Real-time Task Events)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Tasks\" in the sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Extract tasks\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Extraction failed\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Observation\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"logged\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC102",
+    "title": "Tasks view remains usable after a failed extraction attempt",
+    "description": "Verifies the user can continue interacting with Tasks UI after an extraction error without needing a refresh.",
+    "category": "Task Agent / Tasks Preload (Extraction & Real-time Task Events)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Tasks\" in the sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Extract tasks\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Extraction failed\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Clear error\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Extraction failed\" is not visible"
+      }
+    ]
+  },
+  {
+    "id": "TC103",
+    "title": "Email view shows 'Outlook not configured' stub and returns to Listening",
+    "description": "Verifies the Email stub screen is reachable and the user can return to the Listening view via the provided button.",
+    "category": "Email & Teams Views (Stubs / Porting Targets)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Sidebar navigation\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Email\" in the sidebar navigation."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Outlook not configured\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Back to Listening\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Back to Listening\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Listening\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC104",
+    "title": "Email view stub UI elements are present and non-interactive beyond navigation",
+    "description": "Verifies the Email view presents a clear stub state with only the expected navigation control visible.",
+    "category": "Email & Teams Views (Stubs / Porting Targets)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Email\" in the sidebar navigation."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Outlook not configured\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Coming soon\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Back to Listening\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Email\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC105",
+    "title": "Teams view shows 'Coming soon' stub when integration is missing",
+    "description": "Verifies the Teams view is reachable and displays a placeholder when Teams integration is not available.",
+    "category": "Email & Teams Views (Stubs / Porting Targets)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Sidebar navigation\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Teams\" in the sidebar navigation."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Coming soon\" is visible."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Teams\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC106",
+    "title": "Teams view stub remains stable on repeated entry from another view",
+    "description": "Verifies switching away and back to Teams keeps the stub state visible and does not crash or blank the UI.",
+    "category": "Email & Teams Views (Stubs / Porting Targets)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Teams\" in the sidebar navigation."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Coming soon\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Email\" in the sidebar navigation."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Outlook not configured\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Teams\" in the sidebar navigation."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Coming soon\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC107",
+    "title": "Back to Listening from Email works even after visiting Teams first",
+    "description": "Verifies the Email stub 'Back to Listening' control works after the user has navigated through other stub views.",
+    "category": "Email & Teams Views (Stubs / Porting Targets)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Teams\" in the sidebar navigation."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Coming soon\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Email\" in the sidebar navigation."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Outlook not configured\" is visible."
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Back to Listening\"."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Listening\" is visible."
+      }
+    ]
+  },
+  {
+    "id": "TC108",
+    "title": "Subprocess panel opens and lists spawned subprocess events",
+    "description": "Verifies the subprocess management panel can be opened and shows a list area for spawned subprocesses.",
+    "category": "Subprocess Panel (Spawned Sub-agents Management)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on the control that opens the Subprocess Panel"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Subprocesses\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Subprocess list\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Kill\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Dismiss\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC109",
+    "title": "Kill a subprocess from the panel removes it from the list",
+    "description": "Verifies a user can select a subprocess and kill it, and the subprocess entry is removed from the list afterward.",
+    "category": "Subprocess Panel (Spawned Sub-agents Management)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on the control that opens the Subprocess Panel"
+      },
+      {
+        "type": "action",
+        "description": "Click on the first subprocess entry in the list"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Selected subprocess details\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Kill\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Killed\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the selected subprocess entry is not visible in the subprocess list"
+      }
+    ]
+  },
+  {
+    "id": "TC110",
+    "title": "Cancel killing a subprocess keeps it in the list",
+    "description": "Verifies that if a confirmation is presented and the user cancels, the subprocess remains listed and no success message is shown.",
+    "category": "Subprocess Panel (Spawned Sub-agents Management)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on the control that opens the Subprocess Panel"
+      },
+      {
+        "type": "action",
+        "description": "Click on the first subprocess entry in the list"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Kill\""
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Cancel\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the selected subprocess entry is visible in the subprocess list"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Killed\" is not visible"
+      }
+    ]
+  },
+  {
+    "id": "TC111",
+    "title": "Dismiss a subprocess entry removes it from the panel without killing",
+    "description": "Verifies the dismiss operation removes the entry from the UI list without showing kill success messaging.",
+    "category": "Subprocess Panel (Spawned Sub-agents Management)",
+    "priority": "Medium",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on the control that opens the Subprocess Panel"
+      },
+      {
+        "type": "action",
+        "description": "Click on the first subprocess entry in the list"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Dismiss\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the dismissed subprocess entry is not visible in the subprocess list"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Killed\" is not visible"
+      }
+    ]
+  },
+  {
+    "id": "TC112",
+    "title": "Kill fails due to insufficient permissions and shows 'Kill failed'",
+    "description": "Verifies an error state is shown when kill is rejected due to insufficient permissions.",
+    "category": "Subprocess Panel (Spawned Sub-agents Management)",
+    "priority": "High",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on the control that opens the Subprocess Panel"
+      },
+      {
+        "type": "action",
+        "description": "Click on a subprocess entry labeled or indicated as restricted/permissioned"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Kill\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text \"Kill failed\" is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Agent observation\" is visible"
+      }
+    ]
+  },
+  {
+    "id": "TC113",
+    "title": "Panel can be closed and reopened without losing UI integrity",
+    "description": "Verifies the slide-out panel closes and reopens properly and still renders the subprocess list UI.",
+    "category": "Subprocess Panel (Spawned Sub-agents Management)",
+    "priority": "Low",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to the application root page"
+      },
+      {
+        "type": "action",
+        "description": "Click on the control that opens the Subprocess Panel"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Subprocess Panel\" is visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on \"Close\""
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Subprocess Panel\" is not visible"
+      },
+      {
+        "type": "action",
+        "description": "Click on the control that opens the Subprocess Panel"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify element \"Subprocess list\" is visible"
+      }
+    ]
+  }
+]

@@ -158,7 +158,9 @@ export type SSEEventType =
   | 'transcript:update'
   | 'suggestion:new'
   | 'cortex:insight'
-  | 'digest:complete';
+  | 'digest:complete'
+  | 'observation'
+  | 'tool:activity';
 
 export interface SSEEvent {
   type: SSEEventType;

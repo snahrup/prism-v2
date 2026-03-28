@@ -34,7 +34,7 @@ export function DigestView({ digestText, isDigesting, transcript, pipeline, onBa
   }, [digestText]);
 
   return (
-    <div className="prism-grid-bg" style={{
+    <div className="prism-grid-bg gs-page-enter" style={{
       display: 'flex', flexDirection: 'column',
       padding: 'var(--space-lg)', height: '100%', gap: 'var(--space-md)',
     }}>
@@ -92,12 +92,13 @@ export function DigestView({ digestText, isDigesting, transcript, pipeline, onBa
       {pipeline.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-xs)' }}>
           {pipeline.map((step, i) => (
-            <div key={i} style={{
+            <div key={i} className="gs-stagger-row" style={{
               display: 'flex', alignItems: 'center', gap: 'var(--space-sm)',
               padding: 'var(--space-xs) var(--space-sm)',
               borderRadius: 'var(--radius-sm)',
               background: step.status === 'running' ? 'var(--accent-primary-muted)' : 'transparent',
-            }}>
+              '--i': Math.min(i, 14),
+            } as React.CSSProperties}>
               <span className={`agent-dot ${
                 step.status === 'done' ? 'healthy' :
                 step.status === 'running' ? 'degraded active' :
@@ -109,7 +110,7 @@ export function DigestView({ digestText, isDigesting, transcript, pipeline, onBa
               }}>
                 {step.label}
               </span>
-              <span className="ui-text" style={{ fontSize: '0.6875rem', color: 'var(--text-tertiary)' }}>
+              <span className="ui-text" style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
                 {step.desc}
               </span>
               {step.detail && (
@@ -136,9 +137,10 @@ export function DigestView({ digestText, isDigesting, transcript, pipeline, onBa
         )}
 
         {digestText && (
-          <div className="prism-card ai-text" style={{
+          <div className="prism-card ai-text gs-stagger-card" style={{
             padding: 'var(--space-lg)',
-          }}>
+            '--i': 0,
+          } as React.CSSProperties}>
             <div dangerouslySetInnerHTML={{ __html: renderMarkdown(digestText) }} />
           </div>
         )}
@@ -148,6 +150,9 @@ export function DigestView({ digestText, isDigesting, transcript, pipeline, onBa
             display: 'flex', flexDirection: 'column', alignItems: 'center',
             justifyContent: 'center', height: '100%', gap: 'var(--space-sm)',
           }}>
+            <span className="ui-text gs-float" style={{ fontSize: '1.5rem', color: 'var(--text-tertiary)', display: 'block', marginBottom: 'var(--space-xs)' }}>
+              📋
+            </span>
             <span className="ui-text" style={{ fontSize: '0.875rem', color: 'var(--text-tertiary)' }}>
               No digest yet. Click "Stop Session" to generate one,
               or it will be generated automatically.

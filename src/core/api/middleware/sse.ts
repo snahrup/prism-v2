@@ -104,8 +104,7 @@ export function initSSE(c: Context): { writer: SSEWriter; response: Response } {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       Connection: 'keep-alive',
-      'Access-Control-Allow-Origin': '*',
-      'X-Accel-Buffering': 'no', // Disable nginx buffering
+      'X-Accel-Buffering': 'no', // Disable nginx buffering (CORS handled by global middleware)
     },
   });
 

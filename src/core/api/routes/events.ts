@@ -23,7 +23,18 @@ export function eventRoutes(deps: CoreDependencies): Hono {
     // ── Subscribe to ObservationLog ────────────────────────────
     const onObservation = (entry: ObservationEntry) => {
       if (!writer.open) return;
-      // Map observation types to SSE event types
+
+      // Always emit a generic 'observation' event so views like ObservationViewer
+      // can detect any new observation regardless of sub-type.
+      writer.write('observation', {
+        observationId: entry.id,
+        agentId: entry.agentId,
+        type: entry.type,
+        summary: entry.summary,
+        timestamp: entry.timestamp,
+      });
+
+      // Also emit typed events for views that listen to specific SSE types
       switch (entry.type) {
         case 'block-modified':
           writer.write('memory:update', {
@@ -61,8 +72,7 @@ export function eventRoutes(deps: CoreDependencies): Hono {
           break;
         case 'tool-invoked':
         case 'tool-result':
-          writer.write('message:new', {
-            source: 'tool-activity',
+          writer.write('tool:activity', {
             observationId: entry.id,
             agentId: entry.agentId,
             type: entry.type,

@@ -126,6 +126,17 @@ contextBridge.exposeInMainWorld('prism', {
       ipcRenderer.invoke('settings:set', settings),
   },
 
+  // ── Authentication (Claude Max OAuth) ───────────────────────────
+  auth: {
+    /** Check Claude Max OAuth status. */
+    status: () =>
+      ipcRenderer.invoke('auth:status') as Promise<{ status: string; message: string; expiresAt?: number | null; subscription?: string }>,
+
+    /** Re-authenticate (trigger claude auth login). */
+    reauth: () =>
+      ipcRenderer.invoke('auth:reauth') as Promise<{ success: boolean; error?: string }>,
+  },
+
   // ── Agent Health & Supervisor ────────────────────────────────────
   agents: {
     /** Get health report for all agents. */
@@ -366,6 +377,10 @@ contextBridge.exposeInMainWorld('prism', {
     /** Show or hide the widget. */
     setWidgetVisible: (visible: boolean) =>
       ipcRenderer.send('window:widget-visible', visible),
+
+    /** Temporarily resize widget window for toast notification. */
+    setWidgetToastVisible: (visible: boolean) =>
+      ipcRenderer.send('window:widget-toast', visible),
 
     /** Show or hide the status bar. */
     setBarVisible: (visible: boolean) =>
@@ -667,6 +682,39 @@ contextBridge.exposeInMainWorld('prism', {
     /** Get an agent's soul document. */
     soul: (agentId: string) =>
       ipcRenderer.invoke('knowledge:soul', agentId),
+  },
+
+  // ── API ────────────────────────────────────────────────────────────
+  api: {
+    /** Get the bearer token for HTTP API calls (used by views that call localhost:3788). */
+    getToken: () => ipcRenderer.invoke('api:getToken'),
+  },
+
+  // ── Status Jobs (MDM Weekly Status Report) ──────────────────────
+  statusJobs: {
+    /** Run a status job (weekly-update, status-slide, status-email). */
+    run: (jobId: string, extraArgs?: string[]) =>
+      ipcRenderer.invoke('status-jobs:run', jobId, extraArgs),
+
+    /** Kill a running status job. */
+    kill: (jobId: string) =>
+      ipcRenderer.invoke('status-jobs:kill', jobId),
+
+    /** Read an HTML preview file from the MDM directory. */
+    readPreview: (filePath: string) =>
+      ipcRenderer.invoke('status-jobs:read-preview', filePath) as Promise<string | null>,
+
+    /** Get a SharePoint URL for a PPTX file. */
+    getSharePointUrl: (fileName: string) =>
+      ipcRenderer.invoke('status-jobs:get-sharepoint-url', fileName) as Promise<string>,
+
+    /** Subscribe to job output lines. */
+    onOutput: (cb: (data: { jobId: string; line: string; stream: 'stdout' | 'stderr' }) => void) =>
+      onChannel('status-jobs:output', cb),
+
+    /** Subscribe to job completion events. */
+    onComplete: (cb: (data: { jobId: string; code: number | null }) => void) =>
+      onChannel('status-jobs:complete', cb),
   },
 
   // ── Global Events ────────────────────────────────────────────────

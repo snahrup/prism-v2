@@ -1,0 +1,19 @@
+{
+  "status": "commited",
+  "type": "backend",
+  "scope": "codebase",
+  "localEndpoint": "http://localhost:3788",
+  "backendAuthType": "public",
+  "executionArgs": {
+    "projectName": "prism-v2",
+    "projectPath": "C:\\Users\\snahrup\\CascadeProjects\\prism-v2",
+    "testIds": [],
+    "additionalInstruction": "",
+    "serverMode": "development",
+    "envs": {
+      "API_KEY": "sk-user-YBMD2W8325LAxBUJAqPS_i0WgC0XmlQKEtHVUURqkYAfCQS8qkd5Vhrfosd9CWUBt2XTElkSuRLG5olrRukbMei_Oiy0_4HN9DBnxyOhHVw45pLojO7wNgVJUmdEWH2JFfk"
+    }
+  },
+  "serverPort": 59954,
+  "proxy": "http://cae699b2-457c-4709-b885-2f8095c9a350:MP8r2qwQyTjg99D4RFok2EeQ6fciGBsX@tun.testsprite.com:8080"
+}

@@ -67,7 +67,7 @@ interface KnowledgeCategory {
   description?: string;
   salience: number;
   triggers?: Array<{ type: string; value: string }>;
-  itemCount?: number;
+  itemIds?: string[];
   items?: KnowledgeItem[];
   [key: string]: unknown;
 }
@@ -79,17 +79,17 @@ interface AgentSoul {
   corrections?: string[];
   patterns?: string[];
   version?: string;
-  updatedAt?: number;
+  lastUpdated?: number;
   [key: string]: unknown;
 }
 
 interface AgentPacket {
   agentId: string;
-  tokenCount?: number;
+  totalTokens?: number;
   itemCount?: number;
   categoryCount?: number;
   hasSoul?: boolean;
-  assemblyReason?: string;
+  reason?: string;
   assembledAt?: number;
   [key: string]: unknown;
 }
@@ -671,7 +671,7 @@ function CategoriesTab() {
                         <span className="ui-text" style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.9375rem' }}>
                           {cat.name}
                         </span>
-                        {cat.itemCount != null && (
+                        {cat.itemIds && cat.itemIds.length > 0 && (
                           <span
                             className="mono-text"
                             style={{
@@ -682,7 +682,7 @@ function CategoriesTab() {
                               color: 'var(--text-tertiary)',
                             }}
                           >
-                            {cat.itemCount} items
+                            {cat.itemIds.length} items
                           </span>
                         )}
                       </div>
@@ -962,10 +962,10 @@ function SoulCard({ soul }: { soul: AgentSoul }) {
         )}
 
         {/* Footer timestamp */}
-        {soul.updatedAt && (
+        {soul.lastUpdated && (
           <div style={{ marginTop: '0.625rem', paddingTop: '0.5rem', borderTop: '1px solid var(--border-subtle)' }}>
             <span className="mono-text" style={{ fontSize: '0.6875rem', color: 'var(--text-tertiary)' }}>
-              Updated {formatTimestamp(soul.updatedAt)}
+              Updated {formatTimestamp(soul.lastUpdated)}
             </span>
           </div>
         )}
@@ -1057,7 +1057,7 @@ function PacketsTab() {
 
 function PacketCard({ packet }: { packet: AgentPacket }) {
   const agentColor = AGENT_COLORS[packet.agentId] ?? '#7a7a7a';
-  const tokenCount = packet.tokenCount ?? 0;
+  const tokenCount = packet.totalTokens ?? 0;
   const itemCount = packet.itemCount ?? 0;
   const categoryCount = packet.categoryCount ?? 0;
   const hasSoul = packet.hasSoul ?? false;
@@ -1108,13 +1108,13 @@ function PacketCard({ packet }: { packet: AgentPacket }) {
         </div>
 
         {/* Assembly reason */}
-        {packet.assemblyReason && (
+        {packet.reason && (
           <div style={{ marginBottom: '0.625rem' }}>
             <div className="mono-text" style={{ fontSize: '0.6875rem', color: 'var(--text-tertiary)', textTransform: 'uppercase', marginBottom: '0.25rem' }}>
               Reason
             </div>
             <div className="ui-text" style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              {packet.assemblyReason}
+              {packet.reason}
             </div>
           </div>
         )}

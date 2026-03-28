@@ -221,7 +221,8 @@ npm run dev:dashboard    # Dev dashboard standalone (port 3790)
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `ANTHROPIC_API_KEY` | Yes | Claude API key (all agents depend on it) |
+| `ANTHROPIC_API_KEY` | Yes | Claude API key (agents use Agent SDK with MAX OAuth, but this is fallback) |
+| `OPENAI_API_KEY` | Yes* | OpenAI key for vision (GPT-4o-mini). *Only needed if vision is enabled. |
 | `DEEPGRAM_API_KEY` | No | Deepgram STT key (enables live transcription) |
 | `NOTION_API_KEY` | No | Notion integration token |
 | `NOTION_FEED_PAGE_ID` | No | Notion Feed page ID |

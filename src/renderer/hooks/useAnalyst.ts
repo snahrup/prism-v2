@@ -15,7 +15,9 @@ interface UseAnalystOpts {
 }
 
 export function useAnalyst({ pushError, coordinator }: UseAnalystOpts) {
-  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [suggestions, setSuggestions] = useState<string[]>([
+    'Prism is online and listening. Your agents are warming up — insights will appear here as I observe your workflow.',
+  ]);
   const [insightScreenshots, setInsightScreenshots] = useState<Record<string, string>>({});
   const [debugContext, setDebugContext] = useState<unknown>(null);
 

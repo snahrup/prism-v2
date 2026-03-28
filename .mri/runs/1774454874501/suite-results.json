@@ -1,0 +1,36 @@
+[
+  {
+    "name": "playwright",
+    "runner": "playwright",
+    "command": "npx playwright test --reporter=json",
+    "status": "error",
+    "exitCode": -1,
+    "duration": 34,
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0,
+    "evidence": [
+      "playwright.config.ts",
+      "e2e\\01-boot-and-layout.spec.ts",
+      "e2e\\02-sidebar-navigation.spec.ts",
+      "e2e\\03-listening-view.spec.ts"
+    ]
+  },
+  {
+    "name": "jest",
+    "runner": "jest",
+    "command": "npx jest --json --outputFile=.mri/jest-results.json",
+    "status": "error",
+    "exitCode": -1,
+    "duration": 23,
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0,
+    "evidence": [
+      "audits\\desired-endstate\\server\\auth.logout.test.ts",
+      "audits\\desired-endstate\\server\\files.test.ts"
+    ]
+  }
+]

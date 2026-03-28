@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mission Control — Steve's Agent Ecosystem</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg:#0d0f11;--surface:#14171c;--surface-hover:#1a1e25;
+    --border:#222830;--border-active:#3a4050;
+    --text:#e4e8ef;--text-dim:#7a8394;--text-muted:#4a5264;
+    --accent:#c4704b;--accent-glow:rgba(196,112,75,0.25);
+    --green:#4ade80;--yellow:#facc15;--red:#f87171;
+    --radius:12px;--radius-lg:16px;
+    --font-ui:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif;
+    --font-mono:'JetBrains Mono','Fira Code','Cascadia Code',monospace;
+  }
+  html,body{height:100%;overflow:hidden;font-family:var(--font-ui);background:var(--bg);color:var(--text)}
+
+  /* ── Header ────────────────────────────────── */
+  header{
+    height:56px;display:flex;align-items:center;justify-content:space-between;
+    padding:0 20px;border-bottom:1px solid var(--border);
+    background:var(--surface);position:relative;z-index:100;
+  }
+  header h1{font-size:17px;font-weight:600;letter-spacing:-0.02em}
+  header h1 span{color:var(--accent);font-weight:700}
+  .header-right{display:flex;align-items:center;gap:14px}
+  .legend{display:flex;gap:10px;font-size:11px;color:var(--text-dim)}
+  .legend-dot{width:7px;height:7px;border-radius:50%;display:inline-block;margin-right:3px;vertical-align:middle}
+  .legend-dot.on{background:var(--green)}.legend-dot.off{background:var(--red)}
+  .hdr-btn{
+    background:var(--surface-hover);border:1px solid var(--border);color:var(--text-dim);
+    padding:5px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-family:var(--font-ui);
+    transition:all .15s;
+  }
+  .hdr-btn:hover{border-color:var(--accent);color:var(--text)}
+  .clock{font-family:var(--font-mono);font-size:12px;color:var(--text-dim);min-width:60px;text-align:right}
+
+  /* ── Column Selector ────────────────────────── */
+  .col-selector{display:flex;align-items:center;gap:2px}
+  .col-btn{
+    width:26px;height:26px;display:flex;align-items:center;justify-content:center;
+    background:none;border:1px solid var(--border);color:var(--text-dim);
+    border-radius:5px;cursor:pointer;font-size:12px;font-family:var(--font-mono);
+    font-weight:600;transition:all .15s;
+  }
+  .col-btn:hover{border-color:var(--accent);color:var(--text)}
+  .col-btn.active{border-color:var(--accent);color:var(--accent);background:rgba(196,112,75,.1)}
+
+  /* ── Grid View (flex columns) ──────────────── */
+  #grid-view{
+    display:flex;
+    padding:12px;gap:0;
+    height:calc(100vh - 56px);overflow:hidden;
+  }
+
+  /* ── Column Container ──────────────────────── */
+  .grid-column{
+    display:flex;flex-direction:column;gap:12px;
+    overflow-y:auto;padding:4px;
+    scrollbar-width:thin;scrollbar-color:var(--border) transparent;
+    min-width:120px;
+  }
+
+  /* ── Drag Gutter ───────────────────────────── */
+  .grid-gutter{
+    width:8px;flex-shrink:0;cursor:col-resize;
+    display:flex;align-items:center;justify-content:center;
+    position:relative;z-index:10;
+  }
+  .grid-gutter::before{
+    content:'';width:2px;height:40px;border-radius:1px;
+    background:var(--border);transition:all .2s;
+  }
+  .grid-gutter:hover::before,.grid-gutter.dragging::before{
+    background:var(--accent);height:80px;width:3px;
+    box-shadow:0 0 8px var(--accent-glow);
+  }
+  .grid-gutter.dragging{background:rgba(196,112,75,.05)}
+
+  /* ── Row Gutter (horizontal) ─────────────────── */
+  .row-gutter{
+    height:8px;flex-shrink:0;cursor:row-resize;
+    display:flex;align-items:center;justify-content:center;
+    position:relative;z-index:10;
+  }
+  .row-gutter::before{
+    content:'';height:2px;width:40px;border-radius:1px;
+    background:var(--border);transition:all .2s;
+  }
+  .row-gutter:hover::before,.row-gutter.dragging::before{
+    background:var(--accent);width:80px;height:3px;
+    box-shadow:0 0 8px var(--accent-glow);
+  }
+  .row-gutter.dragging{background:rgba(196,112,75,.05)}
+
+  /* ── App Card ──────────────────────────────── */
+  .app-card{
+    background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);
+    overflow:hidden;display:flex;flex-direction:column;
+    transition:border-color .2s;position:relative;flex:1;min-height:250px;
+  }
+  .app-card:hover{border-color:var(--border-active)}
+
+  .card-header{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:10px 14px;border-bottom:1px solid var(--border);
+    flex-shrink:0;background:var(--surface);
+  }
+  .card-left{display:flex;align-items:center;gap:8px}
+  .card-icon{font-size:18px;width:28px;text-align:center}
+  .card-name{font-size:14px;font-weight:600;letter-spacing:-0.01em}
+  .card-port{font-size:11px;font-family:var(--font-mono);color:var(--text-dim);margin-left:1px}
+  .card-desc{font-size:11px;color:var(--text-dim);max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  .card-actions{display:flex;align-items:center;gap:6px}
+  .card-btn{
+    background:none;border:1px solid var(--border);color:var(--text-dim);
+    padding:4px 10px;border-radius:6px;cursor:pointer;font-size:11px;
+    font-family:var(--font-ui);transition:all .15s;display:flex;align-items:center;gap:4px;
+  }
+  .card-btn:hover{border-color:var(--accent);color:var(--accent)}
+  .card-btn.launch-btn{border-color:var(--green);color:var(--green)}
+  .card-btn.launch-btn:hover{background:rgba(74,222,128,.1)}
+
+  .status-badge{
+    display:flex;align-items:center;gap:5px;font-size:11px;font-weight:500;
+    padding:3px 8px;border-radius:20px;
+  }
+  .status-badge.online{background:rgba(74,222,128,.08);color:var(--green)}
+  .status-badge.offline{background:rgba(248,113,113,.08);color:var(--red)}
+  .status-badge.checking{background:rgba(122,131,148,.08);color:var(--text-dim)}
+  .status-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+  .status-badge.online .status-dot{background:var(--green);box-shadow:0 0 5px var(--green)}
+  .status-badge.offline .status-dot{background:var(--red)}
+  .status-badge.checking .status-dot{background:var(--text-muted)}
+
+  .card-iframe-wrap{flex:1;position:relative;background:#0a0c0e;overflow:hidden}
+  .card-iframe-wrap iframe{
+    width:303%;height:303%;border:none;
+    transform:scale(0.33);transform-origin:top left;
+    background:#0a0c0e;
+  }
+
+  .offline-placeholder{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    flex:1;color:var(--text-muted);gap:8px;font-size:12px;padding:20px;text-align:center;
+  }
+  .offline-placeholder svg{opacity:.3}
+
+  /* ── Fullscreen View ───────────────────────── */
+  #fullscreen-view{
+    display:none;position:fixed;inset:0;z-index:1000;background:var(--bg);
+    flex-direction:column;
+  }
+  #fullscreen-view.active{display:flex}
+  #fs-toolbar{
+    height:44px;display:flex;align-items:center;padding:0 14px;gap:10px;
+    background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0;
+  }
+  .fs-btn{
+    background:none;border:1px solid var(--border);color:var(--text);
+    padding:5px 12px;border-radius:7px;cursor:pointer;font-size:12px;
+    font-family:var(--font-ui);display:flex;align-items:center;gap:5px;transition:all .15s;
+  }
+  .fs-btn:hover{border-color:var(--accent);color:var(--accent)}
+  #fs-title{font-size:14px;font-weight:600}
+  #fs-url{font-size:11px;font-family:var(--font-mono);color:var(--text-dim);margin-left:auto}
+  #fs-iframe-wrap{flex:1;position:relative}
+  #fs-iframe{width:100%;height:100%;border:none}
+
+  /* ── Nav Pills (bottom of fullscreen) ──────── */
+  #fs-nav{
+    height:40px;display:flex;align-items:center;justify-content:center;gap:4px;
+    background:var(--surface);border-top:1px solid var(--border);flex-shrink:0;
+    overflow-x:auto;padding:0 14px;
+  }
+  .nav-pill{
+    padding:4px 12px;border-radius:6px;font-size:11px;font-weight:500;
+    cursor:pointer;border:1px solid transparent;color:var(--text-dim);
+    transition:all .15s;white-space:nowrap;background:none;font-family:var(--font-ui);
+  }
+  .nav-pill:hover{color:var(--text);background:var(--surface-hover)}
+  .nav-pill.active{color:var(--accent);border-color:var(--accent);background:rgba(196,112,75,.08)}
+  .nav-pill .pill-dot{width:5px;height:5px;border-radius:50%;display:inline-block;margin-right:4px}
+  .nav-pill .pill-dot.on{background:var(--green)}.nav-pill .pill-dot.off{background:var(--red)}.nav-pill .pill-dot.unk{background:var(--text-muted)}
+
+  /* ── Server Banner ──────────────────────────── */
+  #server-banner{
+    display:none;padding:10px 20px;background:rgba(248,113,113,.1);
+    border-bottom:1px solid rgba(248,113,113,.25);
+    align-items:center;justify-content:space-between;gap:12px;font-size:13px;
+  }
+  #server-banner.show{display:flex}
+  #server-banner .banner-msg{color:var(--red);display:flex;align-items:center;gap:8px}
+  #server-banner .banner-cmd{
+    font-family:var(--font-mono);font-size:12px;background:var(--bg);
+    padding:5px 12px;border-radius:6px;border:1px solid var(--border);color:var(--text-dim);
+    cursor:pointer;transition:all .15s;
+  }
+  #server-banner .banner-cmd:hover{border-color:var(--accent);color:var(--text)}
+
+  /* ── Toast ─────────────────────────────────── */
+  #toast{
+    position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(80px);
+    background:var(--surface);border:1px solid var(--border);color:var(--text);
+    padding:10px 20px;border-radius:10px;font-size:13px;z-index:9999;
+    transition:transform .3s ease, opacity .3s ease;opacity:0;
+    box-shadow:0 8px 32px rgba(0,0,0,.5);display:flex;align-items:center;gap:8px;
+  }
+  #toast.show{transform:translateX(-50%) translateY(0);opacity:1}
+
+  /* ── Scrollbar ─────────────────────────────── */
+  ::-webkit-scrollbar{width:5px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+
+  /* ── Drag active state ─────────────────────── */
+  body.resizing{cursor:col-resize !important;user-select:none}
+  body.resizing iframe,body.resizing-row iframe{pointer-events:none}
+  body.resizing-row{cursor:row-resize !important;user-select:none}
+
+  /* ── Terminal Panel ──────────────────────────── */
+  #terminal-panel{
+    display:none;flex-direction:column;
+    border-top:1px solid var(--border);background:#0a0c0e;
+    height:280px;flex-shrink:0;position:relative;z-index:50;
+  }
+  #terminal-panel.open{display:flex}
+  body.terminal-open #grid-view{height:calc(100vh - 56px - 280px)}
+
+  #term-header{
+    display:flex;align-items:center;height:34px;
+    background:var(--surface);border-bottom:1px solid var(--border);
+    padding:0 8px;gap:2px;flex-shrink:0;
+  }
+  .term-tab{
+    padding:4px 12px;border-radius:5px 5px 0 0;font-size:11px;font-weight:500;
+    cursor:pointer;border:1px solid transparent;border-bottom:none;
+    color:var(--text-dim);background:none;font-family:var(--font-ui);
+    transition:all .15s;display:flex;align-items:center;gap:5px;
+  }
+  .term-tab:hover{color:var(--text);background:var(--surface-hover)}
+  .term-tab.active{color:var(--accent);border-color:var(--border);background:#0a0c0e}
+  .term-tab .tab-dot{width:5px;height:5px;border-radius:50%;flex-shrink:0}
+  .term-tab .tab-dot.running{background:var(--green);box-shadow:0 0 4px var(--green)}
+  .term-tab .tab-dot.stopped{background:var(--text-muted)}
+  .term-tab .tab-lines{font-size:9px;color:var(--text-muted);margin-left:2px}
+  #term-header-right{margin-left:auto;display:flex;align-items:center;gap:6px}
+  .term-hdr-btn{
+    background:none;border:1px solid var(--border);color:var(--text-dim);
+    padding:2px 8px;border-radius:4px;cursor:pointer;font-size:11px;
+    font-family:var(--font-ui);transition:all .15s;
+  }
+  .term-hdr-btn:hover{border-color:var(--accent);color:var(--text)}
+
+  #term-output{
+    flex:1;overflow-y:auto;padding:8px 14px;
+    font-family:var(--font-mono);font-size:11.5px;line-height:1.6;
+    color:#b0b8c8;white-space:pre-wrap;word-break:break-all;
+  }
+  #term-output .log-err{color:var(--red)}
+  #term-output .log-ts{color:var(--text-muted)}
+  #term-output .log-sep{color:var(--border);display:block;margin:2px 0}
+
+  /* ── Terminal resize gutter ──────────────────── */
+  #term-resize-gutter{
+    height:5px;cursor:row-resize;background:transparent;flex-shrink:0;
+    display:flex;align-items:center;justify-content:center;
+  }
+  #term-resize-gutter::before{
+    content:'';height:2px;width:40px;border-radius:1px;background:var(--border);transition:all .2s;
+  }
+  #term-resize-gutter:hover::before{background:var(--accent);width:80px;height:3px}
+  body.resizing-term{cursor:row-resize !important;user-select:none}
+  body.resizing-term iframe{pointer-events:none}
+
+  .term-toggle-btn{position:relative}
+  .term-toggle-btn .badge{
+    position:absolute;top:-4px;right:-4px;
+    width:8px;height:8px;border-radius:50%;background:var(--green);
+    display:none;
+  }
+  .term-toggle-btn.has-activity .badge{display:block;animation:pulse 1.5s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+</style>
+</head>
+<body>
+
+<div id="server-banner">
+  <span class="banner-msg">
+    <span>⚠️</span>
+    <span>Mission Control server not running — launch buttons won't work without it.</span>
+  </span>
+  <span class="banner-cmd" onclick="copyServerCmd()" title="Click to copy">
+    cd C:\Users\snahrup\CascadeProjects\prism-v2 && node mission-control-server.js
+  </span>
+</div>
+
+<header>
+  <h1><span>Mission Control</span> — Agent Ecosystem</h1>
+  <div class="header-right">
+    <div class="legend">
+      <span><span class="legend-dot on"></span>Online</span>
+      <span><span class="legend-dot off"></span>Offline</span>
+    </div>
+    <div class="col-selector">
+      <button class="col-btn" onclick="setCols(1)">1</button>
+      <button class="col-btn" onclick="setCols(2)">2</button>
+      <button class="col-btn active" onclick="setCols(3)">3</button>
+      <button class="col-btn" onclick="setCols(4)">4</button>
+      <button class="col-btn" onclick="setCols(5)">5</button>
+    </div>
+    <button class="hdr-btn" onclick="launchAll()" style="border-color:var(--green);color:var(--green)">🚀 Launch All</button>
+    <button class="hdr-btn term-toggle-btn" id="term-toggle" onclick="toggleTerminal()">▾ Terminal <span class="badge"></span></button>
+    <button class="hdr-btn" onclick="resetLayout()">⊞ Reset</button>
+    <button class="hdr-btn" onclick="checkAllStatus()">↻ Refresh</button>
+    <div class="clock" id="clock"></div>
+  </div>
+</header>
+
+<div id="grid-view"></div>
+
+<div id="terminal-panel">
+  <div id="term-resize-gutter"></div>
+  <div id="term-header">
+    <div id="term-tabs"></div>
+    <div id="term-header-right">
+      <button class="term-hdr-btn" onclick="clearTermLog()">Clear</button>
+      <button class="term-hdr-btn" onclick="scrollTermBottom()">↓ Bottom</button>
+      <button class="term-hdr-btn" onclick="toggleTerminal()">✕ Close</button>
+    </div>
+  </div>
+  <div id="term-output"></div>
+</div>
+
+<div id="fullscreen-view">
+  <div id="fs-toolbar">
+    <button class="fs-btn" onclick="exitFullscreen()">← Back <span style="color:var(--text-muted);font-size:10px;margin-left:2px">ESC</span></button>
+    <span id="fs-title"></span>
+    <span id="fs-url"></span>
+    <button class="fs-btn" onclick="openInNewTab()">Open in Tab ↗</button>
+  </div>
+  <div id="fs-iframe-wrap">
+    <iframe id="fs-iframe" sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-modals"></iframe>
+  </div>
+  <div id="fs-nav"></div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const APPS = [
+  { id: 'conductor', name: 'Conductor', icon: '🎛️', port: 3777, url: 'http://localhost:3777',
+    healthCheck: 'http://localhost:3777/api/sessions?status=active', desc: 'Orchestrator, session bridge, shared memory', color: '#4ade80' },
+  { id: 'prism-dashboard', name: 'Prism Dashboard', icon: '📊', port: 3790, url: 'http://localhost:3790',
+    healthCheck: 'http://localhost:3790', desc: 'Agent monitor, constellation, memory explorer', color: '#a78bfa' },
+  { id: 'mri-dashboard', name: 'MRI Dashboard', icon: '🖥️', port: 5188, url: 'http://localhost:5188',
+    healthCheck: 'http://localhost:5188', desc: 'Test results, screenshots, fix loop UI', color: '#22d3ee' },
+  { id: 'graphrag', name: 'GraphRAG', icon: '🕸️', port: 3000, url: 'http://localhost:3000',
+    healthCheck: 'http://localhost:3000', desc: 'Knowledge graph — entities & relationships', color: '#f472b6' },
+  { id: 'paperclip', name: 'Paperclip', icon: '📎', port: 3100, url: 'http://localhost:3100',
+    healthCheck: 'http://localhost:3100', desc: 'Agent org simulation — roles, governance, delegation', color: '#fbbf24' },
+];
+
+let appStatus = {};
+let currentFullscreenApp = null;
+let toastTimer = null;
+let numCols = 3;
+let colWidths = []; // flex values per column
+let rowHeights = {}; // rowHeights[colIndex] = [flex per card]
+
+// ── Toast ──────────────────────────────────────
+function showToast(msg, icon = '📋') {
+  const t = document.getElementById('toast');
+  t.innerHTML = `${icon} ${msg}`;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+// ── Status Checks ──────────────────────────────
+async function checkStatus(app) {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3000);
+    await fetch(app.healthCheck, { mode: 'no-cors', signal: ctrl.signal });
+    clearTimeout(timer);
+    appStatus[app.id] = 'online';
+  } catch {
+    appStatus[app.id] = 'offline';
+  }
+  renderCard(app);
+  renderNavPills();
+}
+
+function checkAllStatus() {
+  APPS.forEach(a => { appStatus[a.id] = 'checking'; renderCard(a); });
+  APPS.forEach(a => checkStatus(a));
+}
+
+// ── Launch via Server API ──────────────────────
+const MC_SERVER = 'http://localhost:3795';
+
+async function launchApp(appId, e) {
+  if (e) e.stopPropagation();
+  const app = APPS.find(a => a.id === appId);
+  showToast(`Launching <b>${app?.name || appId}</b>…`, '🚀');
+  try {
+    const res = await fetch(`${MC_SERVER}/api/launch/${appId}`, { method: 'POST' });
+    const data = await res.json();
+    if (data.ok) {
+      showToast(`<b>${app.name}</b> launching…`, '🚀');
+      setTimeout(() => checkStatus(app), 8000);
+      // Auto-open terminal to show output
+      if (data.group && !termOpen) toggleTerminal();
+      if (data.group) switchTermTab(data.group);
+    } else {
+      showToast(`${app.name}: ${data.error}`, '⚠️');
+    }
+  } catch {
+    showToast(`Mission Control server not running — start it first:<br><code>node mission-control-server.js</code>`, '⚠️');
+  }
+}
+
+// ── Launch All ──────────────────────────────────
+async function launchAll() {
+  const offline = APPS.filter(a => appStatus[a.id] !== 'online');
+  if (offline.length === 0) {
+    showToast('All services already online', '✅');
+    return;
+  }
+  showToast(`Launching ${offline.length} offline service${offline.length > 1 ? 's' : ''}…`, '🚀');
+  const seen = new Set();
+  for (const app of offline) {
+    try {
+      const res = await fetch(`${MC_SERVER}/api/launch/${app.id}`, { method: 'POST' });
+      const data = await res.json();
+      if (data.ok && data.group) seen.add(data.group);
+    } catch {}
+  }
+  setTimeout(checkAllStatus, 8000);
+}
+
+// ── Layout Builder ─────────────────────────────
+function buildLayout() {
+  const grid = document.getElementById('grid-view');
+  grid.innerHTML = '';
+
+  // Try restoring saved widths for this column count
+  const savedKey = `mc-widths-${numCols}`;
+  const saved = localStorage.getItem(savedKey);
+  if (saved) {
+    try {
+      const parsed = JSON.parse(saved);
+      if (parsed.length === numCols) colWidths = parsed;
+      else colWidths = new Array(numCols).fill(1);
+    } catch { colWidths = new Array(numCols).fill(1); }
+  } else {
+    colWidths = new Array(numCols).fill(1);
+  }
+
+  // Restore saved row heights
+  const rowKey = `mc-row-heights-${numCols}`;
+  const savedRows = localStorage.getItem(rowKey);
+  if (savedRows) {
+    try { rowHeights = JSON.parse(savedRows); } catch { rowHeights = {}; }
+  } else {
+    rowHeights = {};
+  }
+
+  // Distribute apps round-robin into columns
+  const colApps = Array.from({ length: numCols }, () => []);
+  APPS.forEach((app, i) => colApps[i % numCols].push(app));
+
+  colApps.forEach((apps, i) => {
+    // Column
+    const col = document.createElement('div');
+    col.className = 'grid-column';
+    col.id = `col-${i}`;
+    col.style.flex = colWidths[i];
+
+    // Init row heights for this column if needed
+    if (!rowHeights[i] || rowHeights[i].length !== apps.length) {
+      rowHeights[i] = new Array(apps.length).fill(1);
+    }
+
+    apps.forEach((app, j) => {
+      const card = document.createElement('div');
+      card.className = 'app-card';
+      card.id = `card-${app.id}`;
+      card.style.flex = rowHeights[i][j];
+      col.appendChild(card);
+
+      // Row gutter between cards in same column
+      if (j < apps.length - 1) {
+        const rg = document.createElement('div');
+        rg.className = 'row-gutter';
+        rg.dataset.col = String(i);
+        rg.dataset.row = String(j);
+        rg.addEventListener('mousedown', startRowResize);
+        col.appendChild(rg);
+      }
+    });
+
+    grid.appendChild(col);
+
+    // Gutter between columns
+    if (i < numCols - 1) {
+      const gutter = document.createElement('div');
+      gutter.className = 'grid-gutter';
+      gutter.dataset.index = String(i);
+      gutter.addEventListener('mousedown', startResize);
+      grid.appendChild(gutter);
+    }
+  });
+
+  // Render card contents
+  APPS.forEach(app => renderCard(app));
+}
+
+// ── Drag Resize ────────────────────────────────
+function startResize(e) {
+  e.preventDefault();
+  const gutter = e.currentTarget;
+  const index = parseInt(gutter.dataset.index);
+  const leftCol = document.getElementById(`col-${index}`);
+  const rightCol = document.getElementById(`col-${index + 1}`);
+  if (!leftCol || !rightCol) return;
+
+  const startX = e.clientX;
+  const startLeftW = leftCol.offsetWidth;
+  const startRightW = rightCol.offsetWidth;
+  const totalW = startLeftW + startRightW;
+  const startLeftFlex = colWidths[index];
+  const startRightFlex = colWidths[index + 1];
+  const totalFlex = startLeftFlex + startRightFlex;
+
+  gutter.classList.add('dragging');
+  document.body.classList.add('resizing');
+
+  function onMove(ev) {
+    const delta = ev.clientX - startX;
+    const ratio = delta / totalW;
+    const newLeft = Math.max(0.15, startLeftFlex + ratio * totalFlex);
+    const newRight = Math.max(0.15, startRightFlex - ratio * totalFlex);
+
+    colWidths[index] = newLeft;
+    colWidths[index + 1] = newRight;
+    leftCol.style.flex = newLeft;
+    rightCol.style.flex = newRight;
+  }
+
+  function onUp() {
+    gutter.classList.remove('dragging');
+    document.body.classList.remove('resizing');
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', onUp);
+    localStorage.setItem(`mc-widths-${numCols}`, JSON.stringify(colWidths));
+  }
+
+  document.addEventListener('mousemove', onMove);
+  document.addEventListener('mouseup', onUp);
+}
+
+// ── Drag Row Resize ─────────────────────────────
+function startRowResize(e) {
+  e.preventDefault();
+  const gutter = e.currentTarget;
+  const colIdx = parseInt(gutter.dataset.col);
+  const rowIdx = parseInt(gutter.dataset.row);
+  const col = document.getElementById(`col-${colIdx}`);
+  if (!col) return;
+
+  const cards = col.querySelectorAll('.app-card');
+  const topCard = cards[rowIdx];
+  const bottomCard = cards[rowIdx + 1];
+  if (!topCard || !bottomCard) return;
+
+  const startY = e.clientY;
+  const startTopH = topCard.offsetHeight;
+  const startBottomH = bottomCard.offsetHeight;
+  const totalH = startTopH + startBottomH;
+  const startTopFlex = rowHeights[colIdx][rowIdx];
+  const startBottomFlex = rowHeights[colIdx][rowIdx + 1];
+  const totalFlex = startTopFlex + startBottomFlex;
+
+  gutter.classList.add('dragging');
+  document.body.classList.add('resizing-row');
+
+  function onMove(ev) {
+    const delta = ev.clientY - startY;
+    const ratio = delta / totalH;
+    const newTop = Math.max(0.15, startTopFlex + ratio * totalFlex);
+    const newBottom = Math.max(0.15, startBottomFlex - ratio * totalFlex);
+    rowHeights[colIdx][rowIdx] = newTop;
+    rowHeights[colIdx][rowIdx + 1] = newBottom;
+    topCard.style.flex = newTop;
+    bottomCard.style.flex = newBottom;
+  }
+
+  function onUp() {
+    gutter.classList.remove('dragging');
+    document.body.classList.remove('resizing-row');
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', onUp);
+    localStorage.setItem(`mc-row-heights-${numCols}`, JSON.stringify(rowHeights));
+  }
+
+  document.addEventListener('mousemove', onMove);
+  document.addEventListener('mouseup', onUp);
+}
+
+// ── Card Rendering ─────────────────────────────
+function renderCard(app) {
+  const card = document.getElementById(`card-${app.id}`);
+  if (!card) return;
+  const status = appStatus[app.id] || 'checking';
+  const isOnline = status === 'online';
+
+  card.innerHTML = `
+    <div class="card-header">
+      <div class="card-left">
+        <span class="card-icon">${app.icon}</span>
+        <div>
+          <span class="card-name">${app.name}</span>
+          <span class="card-port">:${app.port}</span>
+          <div class="card-desc">${app.desc}</div>
+        </div>
+      </div>
+      <div class="card-actions">
+        <div class="status-badge ${status}">
+          <span class="status-dot"></span>
+          ${status === 'checking' ? '…' : isOnline ? 'Online' : 'Offline'}
+        </div>
+        <button class="card-btn launch-btn" onclick="launchApp('${app.id}',event)" title="Launch service">
+          🚀 Launch
+        </button>
+        <button class="card-btn" onclick="enterFullscreen(APPS.find(a=>a.id==='${app.id}'))" title="Fullscreen">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+        </button>
+        <button class="card-btn" onclick="window.open('${app.url}','_blank')" title="Open in new tab">↗</button>
+      </div>
+    </div>
+    ${isOnline ? `
+      <div class="card-iframe-wrap">
+        <iframe src="${app.url}" loading="lazy"
+          sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-modals"></iframe>
+      </div>
+    ` : `
+      <div class="offline-placeholder">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+        <span>Service not reachable at <b>${app.url}</b></span>
+        <button class="card-btn launch-btn" style="margin-top:8px;font-size:12px;padding:8px 20px"
+          onclick="launchApp('${app.id}',event)">
+          🚀 Launch
+        </button>
+      </div>
+    `}
+  `;
+}
+
+// ── Fullscreen ─────────────────────────────────
+function enterFullscreen(app) {
+  currentFullscreenApp = app;
+  document.getElementById('fs-title').textContent = `${app.icon} ${app.name}`;
+  document.getElementById('fs-url').textContent = app.url;
+  document.getElementById('fs-iframe').src = app.url;
+  document.getElementById('fullscreen-view').classList.add('active');
+  renderNavPills();
+}
+
+function exitFullscreen() {
+  document.getElementById('fullscreen-view').classList.remove('active');
+  document.getElementById('fs-iframe').src = 'about:blank';
+  currentFullscreenApp = null;
+}
+
+function openInNewTab() {
+  if (currentFullscreenApp) window.open(currentFullscreenApp.url, '_blank');
+}
+
+function switchApp(app) { enterFullscreen(app); }
+
+// ── Nav Pills ──────────────────────────────────
+function renderNavPills() {
+  const nav = document.getElementById('fs-nav');
+  if (!nav) return;
+  nav.innerHTML = APPS.map(a => {
+    const status = appStatus[a.id] || 'unk';
+    const dotClass = status === 'online' ? 'on' : status === 'offline' ? 'off' : 'unk';
+    const active = currentFullscreenApp && currentFullscreenApp.id === a.id;
+    return `<button class="nav-pill${active ? ' active' : ''}" onclick="switchApp(APPS.find(x=>x.id==='${a.id}'))">
+      <span class="pill-dot ${dotClass}"></span>${a.name}
+    </button>`;
+  }).join('');
+}
+
+// ── Clock ──────────────────────────────────────
+function updateClock() {
+  document.getElementById('clock').textContent = new Date().toLocaleTimeString('en-US',
+    { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ── Keyboard ───────────────────────────────────
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && currentFullscreenApp) exitFullscreen();
+  if (currentFullscreenApp && e.key >= '1' && e.key <= String(APPS.length)) {
+    const idx = parseInt(e.key) - 1;
+    if (APPS[idx]) switchApp(APPS[idx]);
+  }
+});
+
+// ── Server Banner ─────────────────────────────
+function copyServerCmd() {
+  navigator.clipboard.writeText('cd C:\\Users\\snahrup\\CascadeProjects\\prism-v2 && node mission-control-server.js');
+  showToast('Command copied to clipboard', '📋');
+}
+
+async function checkServerStatus() {
+  const banner = document.getElementById('server-banner');
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 2000);
+    const res = await fetch(`${MC_SERVER}/api/launchers`, { signal: ctrl.signal });
+    clearTimeout(timer);
+    if (res.ok) { banner.classList.remove('show'); return; }
+  } catch {}
+  banner.classList.add('show');
+}
+
+// ── Column Selector ───────────────────────────
+function setCols(n) {
+  numCols = n;
+  localStorage.setItem('mc-cols', n);
+  document.querySelectorAll('.col-btn').forEach(b => {
+    b.classList.toggle('active', b.textContent.trim() === String(n));
+  });
+  buildLayout();
+  checkAllStatus();
+}
+
+function resetLayout() {
+  localStorage.removeItem(`mc-widths-${numCols}`);
+  localStorage.removeItem(`mc-row-heights-${numCols}`);
+  colWidths = new Array(numCols).fill(1);
+  rowHeights = {};
+  buildLayout();
+  checkAllStatus();
+  showToast('Layout reset', '⊞');
+}
+
+// ── Terminal Panel ──────────────────────────────
+const GROUPS = ['prism-dashboard', 'graphrag', 'mri-server', 'mri-dashboard', 'paperclip', 'nexus'];
+const GROUP_LABELS = { 'prism-dashboard': 'Prism', 'graphrag': 'GraphRAG', 'mri-server': 'MRI API', 'mri-dashboard': 'MRI UI', 'paperclip': 'Paperclip', 'nexus': 'Nexus' };
+let termLogs = {};       // { group: string[] }
+let termRunning = {};    // { group: bool }
+let activeTermTab = GROUPS[0];
+let termSSE = null;
+let termOpen = false;
+let termHeight = 280;
+
+function toggleTerminal() {
+  termOpen = !termOpen;
+  const panel = document.getElementById('terminal-panel');
+  const toggle = document.getElementById('term-toggle');
+  panel.classList.toggle('open', termOpen);
+  document.body.classList.toggle('terminal-open', termOpen);
+  toggle.textContent = termOpen ? '▴ Terminal' : '▾ Terminal';
+  // Re-add badge span
+  const badge = document.createElement('span');
+  badge.className = 'badge';
+  toggle.appendChild(badge);
+  if (termOpen) {
+    toggle.classList.remove('has-activity');
+    connectTermSSE();
+    loadTermLogs(activeTermTab);
+    renderTermTabs();
+  }
+}
+
+function connectTermSSE() {
+  if (termSSE) return;
+  try {
+    termSSE = new EventSource(`${MC_SERVER}/api/stream`);
+    termSSE.onmessage = (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.type === 'log') {
+          if (!termLogs[data.group]) termLogs[data.group] = [];
+          termLogs[data.group].push(data.line);
+          if (termLogs[data.group].length > 2000) termLogs[data.group].splice(0, 500);
+          if (data.group === activeTermTab && termOpen) {
+            appendTermLine(data.line);
+          }
+          if (!termOpen) {
+            document.getElementById('term-toggle').classList.add('has-activity');
+          }
+          renderTermTabs();
+        }
+        if (data.type === 'status') {
+          termRunning[data.group] = data.running;
+          renderTermTabs();
+        }
+      } catch {}
+    };
+    termSSE.onerror = () => { termSSE.close(); termSSE = null; setTimeout(connectTermSSE, 5000); };
+  } catch {}
+}
+
+async function loadTermLogs(group) {
+  try {
+    const res = await fetch(`${MC_SERVER}/api/logs/${group}`);
+    const data = await res.json();
+    termLogs[group] = data.lines || [];
+    termRunning[group] = data.running;
+    renderTermOutput();
+    renderTermTabs();
+  } catch {}
+}
+
+function renderTermTabs() {
+  const container = document.getElementById('term-tabs');
+  if (!container) return;
+  container.innerHTML = GROUPS.map(g => {
+    const active = g === activeTermTab;
+    const running = termRunning[g];
+    const lines = (termLogs[g] || []).length;
+    return `<button class="term-tab${active ? ' active' : ''}" onclick="switchTermTab('${g}')">
+      <span class="tab-dot ${running ? 'running' : 'stopped'}"></span>
+      ${GROUP_LABELS[g] || g}
+      ${lines > 0 ? `<span class="tab-lines">(${lines})</span>` : ''}
+    </button>`;
+  }).join('');
+}
+
+function switchTermTab(group) {
+  activeTermTab = group;
+  renderTermTabs();
+  loadTermLogs(group);
+}
+
+function renderTermOutput() {
+  const el = document.getElementById('term-output');
+  if (!el) return;
+  const lines = termLogs[activeTermTab] || [];
+  el.innerHTML = lines.map(formatTermLine).join('\n');
+  scrollTermBottom();
+}
+
+function appendTermLine(line) {
+  const el = document.getElementById('term-output');
+  if (!el) return;
+  const wasAtBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 50;
+  el.innerHTML += '\n' + formatTermLine(line);
+  if (wasAtBottom) el.scrollTop = el.scrollHeight;
+}
+
+function formatTermLine(line) {
+  if (line.startsWith('[ERR]')) return `<span class="log-err">${esc(line)}</span>`;
+  if (line.startsWith('---')) return `<span class="log-sep">${esc(line)}</span>`;
+  if (line.match(/^\[\d{2}:\d{2}:\d{2}\]/)) return `<span class="log-ts">${esc(line.slice(0,10))}</span>${esc(line.slice(10))}`;
+  return esc(line);
+}
+
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function clearTermLog() {
+  termLogs[activeTermTab] = [];
+  document.getElementById('term-output').innerHTML = '';
+}
+
+function scrollTermBottom() {
+  const el = document.getElementById('term-output');
+  if (el) el.scrollTop = el.scrollHeight;
+}
+
+// ── Terminal Resize ─────────────────────────────
+(function initTermResize() {
+  const gutter = document.getElementById('term-resize-gutter');
+  if (!gutter) return;
+  gutter.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    const panel = document.getElementById('terminal-panel');
+    const startY = e.clientY;
+    const startH = panel.offsetHeight;
+    document.body.classList.add('resizing-term');
+    function onMove(ev) {
+      const delta = startY - ev.clientY;
+      const newH = Math.max(100, Math.min(window.innerHeight - 200, startH + delta));
+      panel.style.height = newH + 'px';
+      // Update grid-view height dynamically
+      document.getElementById('grid-view').style.height = `calc(100vh - 56px - ${newH}px)`;
+    }
+    function onUp() {
+      document.body.classList.remove('resizing-term');
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    }
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  });
+})();
+
+// ── Init ───────────────────────────────────────
+const savedCols = localStorage.getItem('mc-cols');
+if (savedCols) numCols = parseInt(savedCols);
+document.querySelectorAll('.col-btn').forEach(b => {
+  b.classList.toggle('active', b.textContent.trim() === String(numCols));
+});
+buildLayout();
+checkAllStatus();
+checkServerStatus();
+setInterval(checkAllStatus, 30000);
+setInterval(checkServerStatus, 10000);
+connectTermSSE();
+</script>
+</body>
+</html>

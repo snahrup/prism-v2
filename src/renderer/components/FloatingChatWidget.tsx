@@ -67,11 +67,15 @@ export default function LiquidGlassWidget() {
   const [expandedThinking, setExpandedThinking] = useState<Set<string>>(new Set());
   const [showStreamThinking, setShowStreamThinking] = useState(false);
   const [, setTimestampTick] = useState(0); // forces re-render for timeAgo freshness
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Guard against state updates after unmount
   const mountedRef = useRef(true);
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
   useEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
@@ -109,12 +113,45 @@ export default function LiquidGlassWidget() {
     return () => clearInterval(interval);
   }, []);
 
+  // Show a toast notification when collapsed and a message arrives
+  const showToast = useCallback((text: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    const preview = text.length > 120 ? text.slice(0, 120) + '...' : text;
+    setToastMessage(preview);
+    window.prism?.window.setWidgetToastVisible(true);
+    toastTimerRef.current = setTimeout(() => {
+      if (!mountedRef.current) return;
+      setToastMessage(null);
+      if (!expandedRef.current) {
+        window.prism?.window.setWidgetToastVisible(false);
+      }
+    }, 5000);
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToastMessage(null);
+    if (!expandedRef.current) {
+      window.prism?.window.setWidgetToastVisible(false);
+    }
+  }, []);
+
+  // Clean up toast timer on unmount
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
   // Tell Electron to resize the widget window
   useEffect(() => {
     if (window.prism) {
+      if (expanded && toastMessage) {
+        dismissToast();
+      }
       window.prism.window.setWidgetExpanded(expanded);
     }
-  }, [expanded]);
+  }, [expanded, toastMessage, dismissToast]);
 
   // Helper: append message with bounded list + dedup tracking
   const appendMessage = useCallback((msg: WidgetMessage) => {
@@ -158,6 +195,10 @@ export default function LiquidGlassWidget() {
       appendMessage({
         id: msg.id, role: msg.role, content: msg.content, timestamp: msg.timestamp, thinking: msg.thinking,
       });
+      // Show toast when collapsed and an assistant message arrives
+      if (msg.role === 'assistant' && !expandedRef.current) {
+        showToast(msg.content);
+      }
     });
 
     const disposeStream = window.prism.chat.onStream((event) => {
@@ -190,7 +231,7 @@ export default function LiquidGlassWidget() {
     });
 
     return () => { disposeSync(); disposeStream(); disposeError(); };
-  }, [appendMessage]);
+  }, [appendMessage, showToast]);
 
   // Auto-scroll
   useEffect(() => {
@@ -316,6 +357,58 @@ export default function LiquidGlassWidget() {
           </button>
         </div>
       </div>
+
+      {/* ── TOAST NOTIFICATION (collapsed only) ── */}
+      <AnimatePresence>
+        {!expanded && toastMessage && (
+          <motion.div
+            initial={{ opacity: 0, y: -8, height: 0 }}
+            animate={{ opacity: 1, y: 0, height: 'auto' }}
+            exit={{ opacity: 0, y: -8, height: 0 }}
+            transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
+            onClick={() => { dismissToast(); setExpanded(true); }}
+            style={{
+              width: '100%',
+              maxWidth: '370px',
+              marginTop: '4px',
+              borderRadius: '14px',
+              background: GLASS.background,
+              backdropFilter: GLASS.backdropFilter,
+              WebkitBackdropFilter: GLASS.WebkitBackdropFilter,
+              border: '1px solid rgba(255, 255, 255, 0.18)',
+              boxShadow: '0 8px 32px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
+              padding: '10px 14px',
+              cursor: 'pointer',
+              overflow: 'hidden',
+              WebkitAppRegion: 'no-drag',
+            } as React.CSSProperties}
+          >
+            {/* Accent bar + message preview */}
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+              <div style={{
+                width: '3px', minHeight: '20px', borderRadius: '2px',
+                background: '#C4704B', flexShrink: 0, marginTop: '2px',
+              }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <p style={{
+                  fontSize: '12px', color: 'rgba(255, 255, 255, 0.8)',
+                  fontFamily: 'var(--font-ui)', lineHeight: 1.5, margin: 0,
+                  display: '-webkit-box', WebkitLineClamp: 3,
+                  WebkitBoxOrient: 'vertical', overflow: 'hidden',
+                } as React.CSSProperties}>
+                  {toastMessage}
+                </p>
+                <p style={{
+                  fontSize: '10px', color: 'rgba(255, 255, 255, 0.3)',
+                  fontFamily: 'var(--font-ui)', margin: '4px 0 0',
+                }}>
+                  Tap to open
+                </p>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* ── EXPANDED GLASS PANEL ── */}
       <AnimatePresence>

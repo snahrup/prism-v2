@@ -116,3 +116,65 @@ export class MockOCRService implements OCRService {
     return '[OCR not available — connect Electron desktopCapturer]';
   }
 }
+
+// ---------------------------------------------------------------------------
+// Claude Vision OCR — Uses Claude's multimodal API for real OCR
+// ---------------------------------------------------------------------------
+
+/** Minimal interface matching ClaudeVisionClient.analyzeImage() to avoid circular imports. */
+interface VisionAnalyzer {
+  analyzeImage(options: {
+    model: string;
+    systemPrompt: string;
+    images: Array<{ base64: string; mediaType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' }>;
+    prompt: string;
+    maxTokens?: number;
+    temperature?: number;
+  }): Promise<string>;
+}
+
+/**
+ * Production OCR service backed by Claude's vision API.
+ * Passes screenshots as base64 image blocks and asks for text extraction.
+ * Far more accurate than Tesseract for UI/screen content since it understands
+ * layout, context, and can read any font/language.
+ */
+export class ClaudeVisionOCR implements OCRService {
+  private client: VisionAnalyzer;
+
+  constructor(visionClient: VisionAnalyzer) {
+    this.client = visionClient;
+  }
+
+  async extractText(imageDataUrl: string): Promise<string> {
+    if (!this.client || !imageDataUrl || imageDataUrl.length < 100) {
+      return '';
+    }
+
+    try {
+      // Strip data URL prefix to get raw base64 (handles optional params like ;charset=utf-8)
+      const base64Match = imageDataUrl.match(/^data:image\/(png|jpe?g|gif|webp)(?:;[^;]*)*;base64,(.+)$/s);
+      if (!base64Match) {
+        return '';
+      }
+
+      const rawType = base64Match[1] === 'jpg' ? 'jpeg' : base64Match[1];
+      const mediaType = `image/${rawType}` as 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
+      const base64Data = base64Match[2].trim();
+
+      const result = await this.client.analyzeImage({
+        model: 'gpt-4o-mini',
+        systemPrompt: 'You are an OCR engine. Extract ALL visible text from this screenshot. Return ONLY the raw text content, preserving layout structure with newlines. Do not add commentary, headers, or formatting — just the text as it appears on screen.',
+        images: [{ base64: base64Data, mediaType }],
+        prompt: 'Extract all visible text from this screenshot.',
+        maxTokens: 4096,
+        temperature: 0,
+      });
+
+      return result || '';
+    } catch (err) {
+      console.warn('[ClaudeVisionOCR] OCR extraction failed:', err instanceof Error ? err.message : err);
+      return '';
+    }
+  }
+}

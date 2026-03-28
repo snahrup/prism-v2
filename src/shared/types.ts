@@ -18,7 +18,8 @@ export type AppView =
   | 'workflows'
   | 'meeting'
   | 'vision'
-  | 'email-templates';
+  | 'email-templates'
+  | 'status-jobs';
 
 export interface PrismSettings {
   deepgramApiKey: string;
@@ -28,6 +29,7 @@ export interface PrismSettings {
   selectedMicDeviceId?: string;
   elevenLabsApiKey?: string;
   elevenLabsAgentId?: string;
+  openaiApiKey?: string;
   visionEnabled?: boolean;
   visionIgnoredWindows?: string[];
   outlookClientId?: string;
@@ -93,6 +95,7 @@ export interface ChatMessage {
   files?: ChatFileAttachment[];
   thinking?: string;
   source?: string;
+  metadata?: Record<string, unknown>;
 }
 
 export interface ChatPayload {

@@ -22,6 +22,7 @@ import {
   getWidgetWindow,
   setWidgetExpanded,
   setWidgetVisible,
+  setWidgetToastVisible,
   setBarVisible,
   createMainWindow,
 } from './windows';
@@ -85,6 +86,7 @@ export function initIpcBridge(
   function persistAndBroadcast(msg: {
     id: string; role: string; content: string; timestamp: number;
     thinking?: string; source?: string; images?: unknown[]; files?: unknown[];
+    metadata?: Record<string, unknown>;
   }): void {
     try {
       sessionStore.saveChatHistory(chatSessionId, [msg as any]);
@@ -93,6 +95,12 @@ export function initIpcBridge(
     }
     broadcast('chat:message-added', msg);
   }
+
+  // ── API Token (for renderer views that call the HTTP API directly) ──
+  ipcMain.handle('api:getToken', () => {
+    const { getApiToken } = require('../core/api/server');
+    return getApiToken();
+  });
 
   ipcMain.handle('chat:send', async (_event, payload: { text: string; images?: unknown[]; files?: unknown[] }) => {
     try {
@@ -243,6 +251,51 @@ export function initIpcBridge(
     return { success: true };
   });
 
+  // ── Claude Max OAuth status ──
+  ipcMain.handle('auth:status', async () => {
+    try {
+      const credPath = require('path').join(
+        process.env.USERPROFILE || process.env.HOME || '',
+        '.claude', '.credentials.json',
+      );
+      const fs = require('fs');
+      if (!fs.existsSync(credPath)) {
+        return { status: 'missing', message: 'No credentials file found' };
+      }
+      const raw = JSON.parse(fs.readFileSync(credPath, 'utf-8'));
+      // The credentials file stores OAuth tokens with expiry
+      const token = raw?.claudeAiOauth?.accessToken || raw?.oauth?.access_token || raw?.accessToken;
+      const expiresAt = raw?.claudeAiOauth?.expiresAt || raw?.oauth?.expires_at || raw?.expiresAt;
+      if (!token) {
+        return { status: 'missing', message: 'No OAuth token in credentials file' };
+      }
+      if (expiresAt && Date.now() > expiresAt) {
+        return { status: 'expired', message: `Token expired ${new Date(expiresAt).toLocaleDateString()}`, expiresAt };
+      }
+      return {
+        status: 'active',
+        message: 'Claude Max (OAuth)',
+        expiresAt: expiresAt || null,
+        subscription: 'max subscription',
+      };
+    } catch (err: unknown) {
+      return { status: 'error', message: err instanceof Error ? err.message : 'Unknown error' };
+    }
+  });
+
+  ipcMain.handle('auth:reauth', async () => {
+    try {
+      // Trigger claude login to refresh OAuth token (async to avoid blocking main process)
+      const { execFile } = require('child_process');
+      const { promisify } = require('util');
+      const execFileAsync = promisify(execFile);
+      await execFileAsync('claude', ['auth', 'login'], { timeout: 30_000, windowsHide: true });
+      return { success: true };
+    } catch (err: unknown) {
+      return { success: false, error: err instanceof Error ? err.message : 'Auth failed' };
+    }
+  });
+
   // ────────────────────────────────────────────────────────────────
   // 3. MEMORY BLOCKS
   // ────────────────────────────────────────────────────────────────
@@ -347,7 +400,7 @@ export function initIpcBridge(
 
   ipcMain.handle('vision:status', () => {
     return {
-      capturing: !!agents.vision.previousCapture,
+      capturing: agents.vision.isRunning,
       lastCapture: agents.vision.previousCapture ?? null,
     };
   });
@@ -391,6 +444,10 @@ export function initIpcBridge(
 
   ipcMain.on('window:widget-visible', (_event, visible: boolean) => {
     setWidgetVisible(visible);
+  });
+
+  ipcMain.on('window:widget-toast', (_event, visible: boolean) => {
+    setWidgetToastVisible(visible);
   });
 
   ipcMain.on('window:bar-visible', (_event, visible: boolean) => {
@@ -605,8 +662,27 @@ export function initIpcBridge(
   });
 
   ipcMain.handle('tasks:syncJira', async () => {
-    // Placeholder: full Jira sync would pull issue statuses back
-    return { success: true, synced: 0 };
+    if (!services.jira) return { success: false, error: 'Jira not configured', synced: 0 };
+    try {
+      const tasks = taskStore.getAll().filter(t => t.jiraKey);
+      let synced = 0;
+      for (const task of tasks) {
+        try {
+          const issue = await services.jira.getIssue(task.jiraKey!);
+          const jiraStatus = issue.status?.toLowerCase() ?? undefined;
+          if (jiraStatus && jiraStatus !== task.jiraStatus) {
+            taskStore.update(task.id, { jiraStatus });
+            synced++;
+          }
+        } catch {
+          // Skip individual failures (deleted issue, network blip, etc.)
+        }
+      }
+      return { success: true, synced };
+    } catch (err) {
+      console.error('[ipc-bridge] tasks:syncJira failed:', err);
+      return { success: false, error: String(err), synced: 0 };
+    }
   });
 
   // Forward TaskStore events to renderer in real-time
@@ -1249,12 +1325,16 @@ export function initIpcBridge(
     if (msg.type === 'proactive-notify') {
       const payload = msg.payload as any;
       const now = Date.now();
+      const ruleId = payload?.ruleId || 'unknown';
+      // Store ruleId as metadata, not in visible content
+      const content = payload?.message || payload?.body || 'Prism has a notification for you.';
       persistAndBroadcast({
         id: `proactive-${now}-${Math.random().toString(36).slice(2, 6)}`,
         role: 'system',
-        content: payload?.message || payload?.body || 'Prism has a notification for you.',
+        content,
         timestamp: now,
         source: 'proactive:notify',
+        metadata: { ruleId, proactive: true },
       });
     }
 
@@ -1304,6 +1384,128 @@ export function initIpcBridge(
       broadcast('block:modified', modification);
     });
   }
+
+  // ── Status Jobs (MDM Weekly Status Report) ───────────────────────
+
+  const STATUS_JOB_CONFIGS: Record<string, { path: string; label: string }> = {
+    'weekly-update': {
+      path: 'C:\\Users\\snahrup\\CascadeProjects\\MDM_Weekly_Status_Email\\weekly_update.bat',
+      label: 'Weekly Update',
+    },
+    'status-slide': {
+      path: 'C:\\Users\\snahrup\\CascadeProjects\\MDM_Weekly_Status_Email\\status_slide.bat',
+      label: 'Status Slide',
+    },
+    'status-email': {
+      path: 'C:\\Users\\snahrup\\CascadeProjects\\MDM_Weekly_Status_Email\\status_email.bat',
+      label: 'Status Email',
+    },
+  };
+
+  const statusJobProcesses = new Map<string, import('node:child_process').ChildProcess>();
+
+  ipcMain.handle('status-jobs:run', async (_e, jobId: string, extraArgs?: string[]) => {
+    const config = STATUS_JOB_CONFIGS[jobId];
+    if (!config) throw new Error(`Unknown job: ${jobId}`);
+
+    if (statusJobProcesses.has(jobId)) {
+      throw new Error(`Job "${config.label}" is already running`);
+    }
+
+    const { spawn } = await import('node:child_process');
+    const nodePath = await import('node:path');
+    const jobDir = nodePath.dirname(config.path);
+
+    // Separate --guidance value from CLI args (passed via env var to avoid shell quoting issues)
+    const args: string[] = [];
+    const envOverrides: Record<string, string> = {};
+    if (extraArgs && extraArgs.length > 0) {
+      for (let i = 0; i < extraArgs.length; i++) {
+        if (extraArgs[i] === '--guidance' && i + 1 < extraArgs.length) {
+          envOverrides.PRISM_GUIDANCE = extraArgs[i + 1];
+          i++;
+        } else {
+          args.push(extraArgs[i]);
+        }
+      }
+    }
+
+    // Ensure ~/.local/bin is in PATH so spawned processes can find 'claude' CLI.
+    // Electron inherits the Windows system PATH which may not include user-local bins.
+    const homedir = (await import('node:os')).homedir();
+    const localBin = (await import('node:path')).join(homedir, '.local', 'bin');
+    const enhancedPath = `${localBin};${process.env.PATH || ''}`;
+
+    const proc = spawn(config.path, args, {
+      shell: true,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      cwd: jobDir,
+      env: { ...process.env, ...envOverrides, PATH: enhancedPath, PRISM_SPAWNED: '1' },
+    });
+
+    statusJobProcesses.set(jobId, proc);
+    console.log(`[StatusJobs] Started "${config.label}" (PID: ${proc.pid})`);
+
+    proc.stdout?.on('data', (data: Buffer) => {
+      const lines = data.toString().split(/\r?\n/).filter((l: string) => l.length > 0);
+      for (const line of lines) {
+        broadcast('status-jobs:output', { jobId, line, stream: 'stdout' });
+      }
+    });
+
+    proc.stderr?.on('data', (data: Buffer) => {
+      const lines = data.toString().split(/\r?\n/).filter((l: string) => l.length > 0);
+      for (const line of lines) {
+        broadcast('status-jobs:output', { jobId, line, stream: 'stderr' });
+      }
+    });
+
+    proc.on('exit', (code, signal) => {
+      statusJobProcesses.delete(jobId);
+      console.log(`[StatusJobs] "${config.label}" exited (code: ${code}, signal: ${signal})`);
+      broadcast('status-jobs:complete', { jobId, code });
+    });
+
+    proc.on('error', (err) => {
+      statusJobProcesses.delete(jobId);
+      console.error(`[StatusJobs] "${config.label}" error:`, err.message);
+      broadcast('status-jobs:output', { jobId, line: `Error: ${err.message}`, stream: 'stderr' });
+      broadcast('status-jobs:complete', { jobId, code: -1 });
+    });
+  });
+
+  ipcMain.handle('status-jobs:kill', async (_e, jobId: string) => {
+    const proc = statusJobProcesses.get(jobId);
+    if (!proc) return;
+    try {
+      proc.kill();
+      if (process.platform === 'win32' && proc.pid) {
+        const { exec } = await import('node:child_process');
+        exec(`taskkill /PID ${proc.pid} /T /F`, { windowsHide: true });
+      }
+    } catch { /* already dead */ }
+    statusJobProcesses.delete(jobId);
+  });
+
+  ipcMain.handle('status-jobs:read-preview', async (_e, filePath: string) => {
+    const nodePath = await import('node:path');
+    const nodeFs = await import('node:fs');
+    const resolved = nodePath.resolve(filePath);
+    const allowedDir = nodePath.resolve('C:\\Users\\snahrup\\CascadeProjects\\MDM_Weekly_Status_Email');
+    if (!resolved.startsWith(allowedDir)) {
+      throw new Error('Preview file must be in MDM_Weekly_Status_Email directory');
+    }
+    if (!nodeFs.existsSync(resolved)) return null;
+    return nodeFs.readFileSync(resolved, 'utf-8');
+  });
+
+  const SHAREPOINT_BASE =
+    'https://interplasticcorporation.sharepoint.com/sites/IT/Shared%20Documents/PMO/Weekly%20Demand%20Management';
+  ipcMain.handle('status-jobs:get-sharepoint-url', async (_e, fileName: string) => {
+    const encoded = encodeURIComponent(fileName);
+    return `${SHAREPOINT_BASE}/${encoded}`;
+  });
 
   console.log('[ipc-bridge] All IPC handlers registered');
 }
@@ -1409,6 +1611,10 @@ export function teardownIpcBridge(): void {
     'meeting:start',
     'meeting:end',
     'meeting:status',
+    'status-jobs:run',
+    'status-jobs:kill',
+    'status-jobs:read-preview',
+    'status-jobs:get-sharepoint-url',
   ];
 
   for (const channel of channels) {

@@ -96,6 +96,7 @@ export class MemoryAgent extends BaseAgent {
 
   // ── Cycle state ──────────────────────────────────────────
   private _intervalHandle: ReturnType<typeof setInterval> | null = null;
+  private _initTimeout: ReturnType<typeof setTimeout> | null = null;
   private _isRunning = false;
   private _lastRunTime = 0;
   private _lastContextHash = 0;
@@ -145,7 +146,8 @@ export class MemoryAgent extends BaseAgent {
     );
 
     // Initial delay: 90 seconds
-    setTimeout(() => {
+    this._initTimeout = setTimeout(() => {
+      this._initTimeout = null;
       this.runCycle().catch((err) => {
         this.observe(
           'Initial cycle failed',
@@ -170,6 +172,10 @@ export class MemoryAgent extends BaseAgent {
 
   /** Stop the background timer. */
   stop(): void {
+    if (this._initTimeout) {
+      clearTimeout(this._initTimeout);
+      this._initTimeout = null;
+    }
     if (this._intervalHandle) {
       clearInterval(this._intervalHandle);
       this._intervalHandle = null;
@@ -215,6 +221,7 @@ export class MemoryAgent extends BaseAgent {
     this._cycleCount++;
     const cycleId = `mem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
+    try {
     // Knowledge extraction — every cycle
     await this.extractItems();
 
@@ -233,8 +240,6 @@ export class MemoryAgent extends BaseAgent {
       JSON.stringify({ cycleId, forceRun }),
       'Periodic memory consolidation and intelligence optimization',
     );
-
-    try {
       // ── Step 1: Read all accessible blocks ───────────────
       const allBlocks = this.memoryBlocks.getAgentBlocks(this.agentId);
       const blockSnapshot: Record<string, string> = {};
@@ -300,7 +305,7 @@ export class MemoryAgent extends BaseAgent {
         coachingBlock,
       });
 
-      const response = await this.query(prompt, { tools: false, maxTokens: 4096 });
+      const response = await this.query(prompt, { tools: false, maxTokens: 8192 });
 
       // ── Step 6: Parse response ───────────────────────────
       const parsed = this._parseCycleResponse(response);
@@ -382,14 +387,18 @@ export class MemoryAgent extends BaseAgent {
       }
 
       // ── Step 10: Persist insights + hypotheses to PersistentStore ──
-      const insightObjects = parsed.insights.map((i) => ({
+      const insightObjects = parsed.insights.map((i: any) => ({
         id: `insight-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         type: i.type,
         title: i.title,
         summary: i.summary,
+        structured_actions: i.structured_actions ?? undefined,
         cycleId,
         timestamp: Date.now(),
       }));
+
+      // Cache full insight objects for InsightConverter to pick up structured_actions
+      this.workingMemory.setCache('cortexInsights', insightObjects, 600_000);
 
       if (this._persistentStore && insightObjects.length > 0) {
         for (const insight of insightObjects) {
@@ -518,6 +527,13 @@ Your job is to THINK DEEPLY about all accumulated context and optimize the share
 
 6. **Strategic Insights**: Write deep analysis to the strategic_insights block. This is where
    you put your best thinking — patterns across days/weeks, emerging trends, risk signals.
+
+7. **Actionable Recommendations**: When a "recommendation" or "opportunity" insight has a
+   concrete, executable action, add a "structured_actions" array to that insight object.
+   Action types: jira-create, jira-transition, jira-comment, email-send, email-reply,
+   calendar-create, teams-send, notion-update, task-create, spawn-agent, custom.
+   Format: {"type":"action-type","payload":{...tool params},"reasoning":"why"}.
+   Only include when truly actionable — most insights should NOT have structured_actions.
 
 ## CRITICAL RULES
 
@@ -931,7 +947,7 @@ Respond with VALID JSON only. No markdown. No commentary. Just the JSON object:
       evidence_against: string[];
       next_test: string;
     }>;
-    insights: Array<{ type: string; title: string; summary: string }>;
+    insights: Array<{ type: string; title: string; summary: string; structured_actions?: any[] }>;
     importanceScores: Array<{ block: string; entry: string; score: number; reason: string }> | null;
     cycleSummary: string;
   } | null {
@@ -965,6 +981,9 @@ Respond with VALID JSON only. No markdown. No commentary. Just the JSON object:
               type: String(i.type ?? 'pattern'),
               title: String(i.title ?? ''),
               summary: String(i.summary ?? ''),
+              ...(Array.isArray(i.structured_actions) && i.structured_actions.length > 0
+                ? { structured_actions: i.structured_actions }
+                : {}),
             }))
           : [],
         importanceScores: Array.isArray(parsed.importance_scores)

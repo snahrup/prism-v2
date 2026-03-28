@@ -1,0 +1,90 @@
+# Page snapshot
+
+```yaml
+- generic [ref=e4]:
+  - complementary [ref=e5]:
+    - generic [ref=e6]:
+      - generic [ref=e7]:
+        - generic [ref=e8]: P
+        - generic [ref=e9]: Prism
+      - generic [ref=e10]:
+        - generic [ref=e12]: Listening
+        - generic [ref=e13]: "0"
+    - navigation [ref=e14]:
+      - generic [ref=e15]:
+        - paragraph [ref=e16]: Overview
+        - generic [ref=e17]:
+          - button "Listening" [ref=e18] [cursor=pointer]:
+            - img [ref=e19]
+            - generic [ref=e22]: Listening
+          - button "Meeting" [active] [ref=e23] [cursor=pointer]:
+            - img [ref=e24]
+            - generic [ref=e29]: Meeting
+      - generic [ref=e31]:
+        - paragraph [ref=e32]: Prism
+        - generic [ref=e33]:
+          - button "Cortex" [ref=e34] [cursor=pointer]:
+            - img [ref=e35]
+            - generic [ref=e38]: Cortex
+          - button "Memory" [ref=e39] [cursor=pointer]:
+            - img [ref=e40]
+            - generic [ref=e48]: Memory
+          - button "Actions" [ref=e49] [cursor=pointer]:
+            - img [ref=e50]
+            - generic [ref=e52]: Actions
+          - button "Activity" [ref=e53] [cursor=pointer]:
+            - img [ref=e54]
+            - generic [ref=e56]: Activity
+          - button "Vision" [ref=e57] [cursor=pointer]:
+            - img [ref=e58]
+            - generic [ref=e61]: Vision
+      - generic [ref=e62]:
+        - paragraph [ref=e63]: Integrations
+        - generic [ref=e64]:
+          - button "Jira Board" [ref=e65] [cursor=pointer]:
+            - img [ref=e66]
+            - generic [ref=e69]: Jira Board
+          - button "Workflows" [ref=e70] [cursor=pointer]:
+            - img [ref=e71]
+            - generic [ref=e74]: Workflows
+          - button "Calendar" [ref=e75] [cursor=pointer]:
+            - img [ref=e76]
+            - generic [ref=e78]: Calendar
+      - generic [ref=e79]:
+        - paragraph [ref=e80]: Communication
+        - generic [ref=e81]:
+          - button "Email" [ref=e82] [cursor=pointer]:
+            - img [ref=e83]
+            - generic [ref=e86]: Email
+          - button "Templates" [ref=e87] [cursor=pointer]:
+            - img [ref=e88]
+            - generic [ref=e91]: Templates
+          - button "Teams" [ref=e92] [cursor=pointer]:
+            - img [ref=e93]
+            - generic [ref=e95]: Teams
+      - generic [ref=e96]:
+        - paragraph [ref=e97]: System
+        - generic [ref=e98]:
+          - button "Digest" [ref=e99] [cursor=pointer]:
+            - img [ref=e100]
+            - generic [ref=e105]: Digest
+          - button "Settings" [ref=e106] [cursor=pointer]:
+            - img [ref=e107]
+            - generic [ref=e110]: Settings
+    - button "Collapse" [ref=e112] [cursor=pointer]:
+      - img [ref=e113]
+      - generic [ref=e115]: Collapse
+  - main [ref=e116]:
+    - generic [ref=e118]:
+      - button "Minimize" [ref=e119] [cursor=pointer]
+      - button "Maximize" [ref=e120] [cursor=pointer]
+      - button "Close" [ref=e121] [cursor=pointer]
+    - generic [ref=e123]:
+      - generic [ref=e124]:
+        - heading "Meeting Mode" [level=1] [ref=e125]
+        - paragraph [ref=e126]: No active meeting. Start one or Prism will detect calendar events automatically.
+      - generic [ref=e127]:
+        - paragraph [ref=e128]: When a calendar event starts, Prism will automatically enter Meeting Mode. You can also start a manual meeting session.
+        - button "Start Meeting" [ref=e129] [cursor=pointer]
+    - button "💬" [ref=e131] [cursor=pointer]
+```

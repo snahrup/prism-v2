@@ -215,7 +215,7 @@ export default function WorkflowsView() {
   }
 
   return (
-    <div className="prism-grid-bg flex flex-col h-full">
+    <div className="prism-grid-bg flex flex-col h-full gs-page-enter">
       {/* Header */}
       <div className="flex items-center justify-between" style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid var(--border-subtle)' }}>
         <div className="flex items-center gap-3">
@@ -256,7 +256,7 @@ export default function WorkflowsView() {
       {!error && workflows.length === 0 && (
         <div className="flex-1 flex items-center justify-center">
           <div className="text-center" style={{ maxWidth: '24rem' }}>
-            <Timer className="w-12 h-12 mx-auto" style={{ color: 'var(--text-tertiary)', opacity: 0.2, marginBottom: '1rem' }} />
+            <Timer className="w-12 h-12 mx-auto gs-float" style={{ color: 'var(--text-tertiary)', opacity: 0.2, marginBottom: '1rem' }} />
             <h3 style={{ fontSize: '1.0625rem', fontWeight: 500, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>No workflows yet</h3>
             <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
               Create a workflow to automate emails with data from Jira, Calendar, Cortex, and more.
@@ -269,7 +269,7 @@ export default function WorkflowsView() {
       <div className="flex-1 min-h-0 overflow-y-auto" style={{ padding: '1rem' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
           <AnimatePresence>
-            {workflows.map((wf) => {
+            {workflows.map((wf, idx) => {
               const isExpanded = expandedId === wf.id;
               const wfExecs = executions[wf.id] || [];
 
@@ -280,8 +280,8 @@ export default function WorkflowsView() {
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -10 }}
-                  className="prism-card"
-                  style={{ padding: 0, overflow: 'hidden' }}
+                  className="prism-card gs-stagger-card"
+                  style={{ padding: 0, overflow: 'hidden', '--i': Math.min(idx, 14) } as React.CSSProperties}
                 >
                   {/* Workflow header row */}
                   <div
@@ -377,7 +377,7 @@ export default function WorkflowsView() {
                                   )}
                                   <span style={{
                                     marginLeft: 'auto', fontSize: '0.5625rem',
-                                    padding: '0.0625rem 0.375rem', borderRadius: 'var(--radius-xl)',
+                                    padding: '0.125rem 0.375rem', borderRadius: 'var(--radius-xl)',
                                     background: action.requiresApproval ? 'rgba(196, 148, 75, 0.1)' : 'rgba(107, 143, 113, 0.1)',
                                     color: action.requiresApproval ? 'var(--accent-warning)' : 'var(--accent-success)',
                                   }}>
@@ -412,8 +412,8 @@ export default function WorkflowsView() {
                               <p style={{ fontSize: '0.6875rem', color: 'var(--text-tertiary)', fontStyle: 'italic' }}>No executions yet</p>
                             ) : (
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                                {wfExecs.slice(0, 5).map((exec) => (
-                                  <div key={exec.id} className="flex items-center gap-2 prism-panel" style={{ fontSize: '0.6875rem', padding: '0.375rem 0.625rem' }}>
+                                {wfExecs.slice(0, 5).map((exec, execIdx) => (
+                                  <div key={exec.id} className="flex items-center gap-2 prism-panel gs-stagger-row gs-row-hover" style={{ fontSize: '0.6875rem', padding: '0.375rem 0.5rem', '--i': Math.min(execIdx, 14) } as React.CSSProperties}>
                                     <StatusIcon status={exec.status} />
                                     <span style={{ color: 'var(--text-tertiary)' }}>
                                       {new Date(exec.started).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}

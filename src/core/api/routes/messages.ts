@@ -98,9 +98,10 @@ export function messageRoutes(deps: CoreDependencies): Hono {
         ).get(...busParams) as { cnt: number };
         busTotal = countRow.cnt;
 
-        // Paginated data query
-        const dataParams = [...busParams, limit, offset];
-        const busSql = `SELECT * FROM messages${busWhere} ORDER BY created_at DESC LIMIT ? OFFSET ?`;
+        // Fetch enough rows to cover the merged pagination window (limit + offset)
+        const fetchLimit = limit + offset;
+        const dataParams = [...busParams, fetchLimit];
+        const busSql = `SELECT * FROM messages${busWhere} ORDER BY created_at DESC LIMIT ?`;
         const busRows = deps.db.core.prepare(busSql).all(...dataParams) as MessageRow[];
         busMessages = busRows.map(rowToBusMessage);
       }
@@ -121,24 +122,25 @@ export function messageRoutes(deps: CoreDependencies): Hono {
       ).get(...crossParams) as { cnt: number };
       crossTotal = crossCountRow.cnt;
 
-      // Paginated data query (with offset applied)
-      const crossDataParams = [...crossParams, limit, offset];
-      const crossSql = `SELECT * FROM cross_messages${crossWhere} ORDER BY created_at DESC LIMIT ? OFFSET ?`;
+      // Fetch enough rows to cover the merged pagination window (limit + offset)
+      const crossFetchLimit = limit + offset;
+      const crossDataParams = [...crossParams, crossFetchLimit];
+      const crossSql = `SELECT * FROM cross_messages${crossWhere} ORDER BY created_at DESC LIMIT ?`;
       const crossRows = deps.db.core.prepare(crossSql).all(...crossDataParams) as CrossMessageRow[];
       const crossMessages = crossRows.map(r => ({
         ...rowToCrossMessage(r),
         fromSession: r.from_session_id,
       }));
 
-      // Merge all messages into unified list, then apply final limit
+      // Merge all messages, sort by time, then apply unified pagination
       const allMessages = [
         ...busMessages,
         ...crossMessages,
       ].sort((a, b) => {
-        const aTime = 'createdAt' in a ? (a as any).createdAt : (a as any).created;
-        const bTime = 'createdAt' in b ? (b as any).createdAt : (b as any).created;
+        const aTime = 'createdAt' in a ? (a as BusMessage).createdAt : (a as CrossSessionMessage & { fromSession: string }).created;
+        const bTime = 'createdAt' in b ? (b as BusMessage).createdAt : (b as CrossSessionMessage & { fromSession: string }).created;
         return (bTime || 0) - (aTime || 0);
-      }).slice(0, limit);
+      }).slice(offset, offset + limit);
 
       const total = busTotal + crossTotal;
 

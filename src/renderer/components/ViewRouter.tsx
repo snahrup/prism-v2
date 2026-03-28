@@ -26,6 +26,7 @@ const ActionsView = lazy(() => import('../views/ActionsView'));
 const ActivityView = lazy(() => import('../views/ActivityView'));
 const VisionView = lazy(() => import('../views/VisionView'));
 const EmailTemplatesView = lazy(() => import('../views/EmailTemplatesView'));
+const StatusJobsView = lazy(() => import('../views/StatusJobsView'));
 
 // Error boundary for individual views
 class ViewErrorBoundary extends Component<
@@ -92,11 +93,8 @@ export interface ViewRouterProps {
   isChatStreaming: boolean;
   mode: AssistantMode;
   handleModeChange: (m: AssistantMode) => void;
-  sessionStartTime: number;
-  deepgramStatus: string;
   isListening: boolean;
   handleChat: (input: ChatPayload | string) => void | Promise<void>;
-  activeWindow: string;
   wordCount: number;
   onToggleListening?: () => void;
   // Digest
@@ -176,11 +174,8 @@ export default function ViewRouter(props: ViewRouterProps) {
             isChatStreaming={props.isChatStreaming}
             mode={props.mode}
             setMode={props.handleModeChange}
-            startTime={props.sessionStartTime}
-            deepgramStatus={props.deepgramStatus}
             isListening={props.isListening}
             onChat={props.handleChat}
-            activeWindow={props.activeWindow}
             wordCount={props.wordCount}
             onToggleListening={props.onToggleListening}
           />
@@ -287,7 +282,7 @@ export default function ViewRouter(props: ViewRouterProps) {
       {view === 'vision' && (
         <ViewErrorBoundary viewName="Vision" onReset={goHome}>
           <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-tertiary)' }}>Loading Vision...</div>}>
-            <VisionView onBack={goHome} />
+            <VisionView />
           </Suspense>
         </ViewErrorBoundary>
       )}
@@ -296,6 +291,14 @@ export default function ViewRouter(props: ViewRouterProps) {
         <ViewErrorBoundary viewName="Email Templates" onReset={goHome}>
           <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-tertiary)' }}>Loading Email Templates...</div>}>
             <EmailTemplatesView onBack={goHome} />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+
+      {view === 'status-jobs' && (
+        <ViewErrorBoundary viewName="Status Jobs" onReset={goHome}>
+          <Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-tertiary)' }}>Loading Status Jobs...</div>}>
+            <StatusJobsView />
           </Suspense>
         </ViewErrorBoundary>
       )}

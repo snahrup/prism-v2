@@ -400,7 +400,7 @@ export class VisionAgent extends BaseAgent {
           const prompt = `Analyze these ${images.length} screen capture(s).${previousContext}\n\nRespond with ONLY valid JSON matching your system prompt schema.`;
 
           const raw = await this.visionClient.analyzeImage({
-            model: 'claude-haiku-4-5-20251001',
+            model: 'gpt-4o-mini',
             systemPrompt: VISION_SYSTEM_PROMPT,
             images,
             prompt,

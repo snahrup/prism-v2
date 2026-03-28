@@ -1,0 +1,895 @@
+# ══════════════════════════════════════════════════════════════════════
+# Prism v2 — Completion Sprint PRD
+# Forensic audit (cool-bear, 2026-03-03) found v2 at ~25% functional.
+# This PRD covers the remaining 75%: 10 work packages, 6 parallel groups.
+#
+# Target: C:/Users/snahrup/CascadeProjects/prism-v2/
+# Branch: master
+# Last clean build: 2d9c5a4
+# Architecture docs: CLAUDE.md (266 LOC), HANDOFF.md (217 LOC), VERIFICATION.md (112 LOC)
+# ══════════════════════════════════════════════════════════════════════
+
+max_parallel: 4
+
+tasks:
+  # ══════════════════════════════════════════════════════════════
+  # GROUP 1 — Quick Wins (parallel, no deps)
+  # Unblock 5 existing views + fix settings save
+  # ══════════════════════════════════════════════════════════════
+
+  - title: "WP-1: ViewRouter — Route 5 implemented views"
+    parallel_group: 1
+    completed: false
+    description: |
+      ## Objective
+      The ViewRouter in `src/renderer/components/ViewRouter.tsx` (207 lines) has a stub catch-all
+      at lines 181-203 that blocks 5 FULLY IMPLEMENTED views from rendering. They all show
+      "This view will be ported in a future session" instead of the actual component.
+
+      ## Files to Modify
+      - `src/renderer/components/ViewRouter.tsx` (PRIMARY — the only file)
+
+      ## Exact Changes
+
+      ### Step 1: Add lazy imports at top of file (after existing lazy imports ~line 10-17)
+      The file already lazy-imports ListeningView, DigestView, MeetingView. Add:
+      ```typescript
+      const CortexView = lazy(() => import('../views/CortexView'));
+      const TaskBoardView = lazy(() => import('../views/TaskBoardView'));
+      const JiraBoardView = lazy(() => import('../views/JiraBoardView'));
+      const CalendarView = lazy(() => import('../views/CalendarView'));
+      const WorkflowsView = lazy(() => import('../views/WorkflowsView'));
+      ```
+
+      ### Step 2: Add routing cases BEFORE the stub catch-all (before line 181)
+      Follow the same pattern as the existing views (wrapped in ViewErrorBoundary + Suspense):
+      ```typescript
+      {view === 'cortex' && (
+        <ViewErrorBoundary viewName="cortex">
+          <Suspense fallback={<div className="flex items-center justify-center h-full text-white/40">Loading Cortex...</div>}>
+            <CortexView />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+
+      {view === 'tasks' && (
+        <ViewErrorBoundary viewName="tasks">
+          <Suspense fallback={<div className="flex items-center justify-center h-full text-white/40">Loading Tasks...</div>}>
+            <TaskBoardView />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+
+      {view === 'jira-board' && (
+        <ViewErrorBoundary viewName="jira-board">
+          <Suspense fallback={<div className="flex items-center justify-center h-full text-white/40">Loading Jira...</div>}>
+            <JiraBoardView />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+
+      {view === 'calendar' && (
+        <ViewErrorBoundary viewName="calendar">
+          <Suspense fallback={<div className="flex items-center justify-center h-full text-white/40">Loading Calendar...</div>}>
+            <CalendarView />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+
+      {view === 'workflows' && (
+        <ViewErrorBoundary viewName="workflows">
+          <Suspense fallback={<div className="flex items-center justify-center h-full text-white/40">Loading Workflows...</div>}>
+            <WorkflowsView />
+          </Suspense>
+        </ViewErrorBoundary>
+      )}
+      ```
+
+      ### Step 3: Update the stub catch-all array (line 181)
+      Change from:
+      ```typescript
+      {['cortex', 'tasks', 'jira-board', 'email', 'calendar', 'teams', 'workflows'].includes(view) && (...)}
+      ```
+      To:
+      ```typescript
+      {['email', 'teams'].includes(view) && (...)}
+      ```
+      ONLY `email` and `teams` remain stubbed — those view files don't exist yet.
+
+      ### Step 4: Check ViewRouterProps
+      Look at lines 62-95 — the `ViewRouterProps` interface. If CortexView, TaskBoardView, etc.
+      expect props, you may need to update the interface and pass them through. Check each view's
+      component signature. If they use hooks (useContext, custom hooks) instead of props, no changes needed.
+
+      ## Success Criteria
+      - `npm run build` passes with zero errors
+      - Navigate to cortex/tasks/jira-board/calendar/workflows in sidebar → actual view renders
+      - email/teams still show the "coming soon" stub
+      - All existing views (listening, settings, meeting, digest) still work
+
+  - title: "WP-5: Settings Save — Wire save button"
+    parallel_group: 1
+    completed: false
+    description: |
+      ## Objective
+      The SettingsView (`src/renderer/views/SettingsView.tsx`, 248 lines) has a save handler
+      at lines 61-80 that ALREADY calls `window.prism.settings.set()`. However, the audit flagged
+      that `settings.set()` was never called. Verify the full save pipeline works end-to-end.
+
+      ## Files to Check/Modify
+      1. `src/renderer/views/SettingsView.tsx` — Save handler (lines 61-80)
+      2. `src/main/ipc-bridge.ts` — `settings:set` handler (lines 108-115)
+      3. `src/preload/index.ts` — `settings.set()` method
+
+      ## Verification Steps
+
+      ### Step 1: Check preload API
+      Read `src/preload/index.ts`. Find the `settings` namespace. Verify:
+      - `settings.set(data)` calls `ipcRenderer.invoke('settings:set', data)` and returns the result
+
+      ### Step 2: Check IPC bridge handler
+      Read `src/main/ipc-bridge.ts`. Find the `settings:set` handler (around line 108-115). Verify:
+      - It receives the data object
+      - It calls `configStore.set(data)` or equivalent
+      - It returns success/error
+
+      ### Step 3: Check SettingsView save handler
+      Read `src/renderer/views/SettingsView.tsx` lines 61-80. Verify:
+      - The save function constructs the settings object correctly
+      - It awaits `window.prism.settings.set(...)` with the right keys
+      - Error handling shows feedback to user (not just console.error)
+
+      ### Step 4: Fix if needed
+      The most likely issues:
+      - IPC bridge handler might not call the actual save function
+      - Save might succeed but no user feedback (toast/success message)
+      - Key names might not match between renderer and main process
+
+      Add a success toast/message after save completes. The current code at line 73 calls
+      `onSaved()` callback but doesn't show any visual feedback in SettingsView itself.
+
+      ### Step 5: Jira connection test (bonus)
+      Lines 29-30 declare `jiraConnStatus` state that's never set. If time allows,
+      add a "Test Connection" button that calls a Jira health check and sets this status.
+
+      ## Success Criteria
+      - Change a setting → click Save → setting persists to `%APPDATA%/Prism/prism-data/settings.json`
+      - User sees visual feedback (saved/error) after clicking save
+      - `npm run build` passes
+
+  # ══════════════════════════════════════════════════════════════
+  # GROUP 2 — Core Chat Streaming (depends on Group 1 for build stability)
+  # The chat must work for the app to be usable
+  # ══════════════════════════════════════════════════════════════
+
+  - title: "WP-2: Chat Streaming Pipeline — End-to-end streaming"
+    parallel_group: 2
+    completed: false
+    description: |
+      ## Objective
+      The `chat:stream` IPC handler in `src/main/ipc-bridge.ts` (lines 90-102) is a STUB —
+      it just calls `handleMessage()` and returns the full string, never streaming deltas to
+      the renderer. The preload defines `chat.onStream()` and `chat.onError()` listeners, and
+      `useChat.ts` subscribes to them, but no events ever fire.
+
+      ## Architecture Reference
+      v1 pattern (proven working in `C:\Users\snahrup\CascadeProjects\Prism\src\main\agents\base-agent.ts`):
+      ```
+      Agent.streamQuery() → yields StreamEvent[] →
+      IPC bridge broadcast('agent:suggestion-delta', delta) →
+      Preload onStream() listener fires →
+      useChat hook feeds to StreamCoordinator →
+      UI updates in real-time
+      ```
+
+      ## Files to Modify
+
+      ### 1. `src/main/ipc-bridge.ts` — Rewrite `chat:stream` handler (lines 90-102)
+      Current STUB code:
+      ```typescript
+      ipcMain.handle('chat:stream', async (_event, payload) => {
+        // The chat agent's streamQuery method emits StreamEvents
+        const result = await agents.chat.handleMessage(payload.text || payload.message || '');
+        return result;
+      });
+      ```
+
+      Replace with streaming implementation:
+      ```typescript
+      ipcMain.handle('chat:stream', async (_event, payload) => {
+        const text = payload.text || payload.message || '';
+        try {
+          let fullText = '';
+          for await (const event of agents.chat.streamQuery(text)) {
+            switch (event.type) {
+              case 'text-delta':
+                fullText += event.data;
+                broadcast('chat:stream-delta', { type: 'text-delta', data: event.data, agentId: event.agentId });
+                break;
+              case 'thinking-delta':
+                broadcast('chat:stream-delta', { type: 'thinking-delta', data: event.data, agentId: event.agentId });
+                break;
+              case 'tool-use-start':
+                broadcast('chat:stream-delta', { type: 'tool-use-start', data: event.data, toolName: event.toolName, agentId: event.agentId });
+                break;
+              case 'tool-use-end':
+                broadcast('chat:stream-delta', { type: 'tool-use-end', data: '', agentId: event.agentId });
+                break;
+              case 'error':
+                broadcast('chat:error', { error: event.data, agentId: event.agentId });
+                break;
+              case 'complete':
+                broadcast('chat:stream-delta', { type: 'complete', data: '', agentId: event.agentId });
+                break;
+            }
+          }
+          return fullText;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          broadcast('chat:error', { error: msg });
+          throw err;
+        }
+      });
+      ```
+
+      The `broadcast()` helper already exists in ipc-bridge.ts — it sends to all BrowserWindows.
+
+      ### 2. `src/renderer/hooks/useChat.ts` — Verify stream subscription (lines 32-46)
+      Check that the `onStream` listener properly handles the stream event types:
+      - `text-delta` → append to current response text, update UI
+      - `thinking-delta` → append to thinking/reasoning display
+      - `tool-use-start` → show tool use indicator
+      - `complete` → finalize response, clear streaming state
+
+      The hook at line 34-35 already calls `coordinator.feedChatDelta()` but verify it handles
+      all event types, not just text deltas.
+
+      ### 3. `src/core/agents/chat-agent.ts` — Add `streamChat()` method if needed
+      ChatAgent currently has `handleMessage()` (lines 71-152) which calls `this.query()`.
+      The base class `streamQuery()` (base-agent.ts lines 229-286) is already implemented.
+
+      Add a `streamChat()` method that does what `handleMessage()` does but uses `streamQuery()`:
+      - Check directive fast path first (return immediately if directive match)
+      - If no directive: call `this.streamQuery(text, options)` and yield events
+      - After completion: run inline directive scan and context updates
+
+      OR: modify the IPC bridge to call `agents.chat.streamQuery()` directly with the prompt
+      text, and handle the directive/context logic after the stream completes.
+
+      ### 4. `src/preload/index.ts` — Verify stream channel names match
+      Find the `chat` namespace in preload. Verify:
+      - `chat.stream(payload)` → `ipcRenderer.invoke('chat:stream', payload)`
+      - `chat.onStream(cb)` → `ipcRenderer.on('chat:stream-delta', (_, data) => cb(data))`
+      - `chat.onError(cb)` → `ipcRenderer.on('chat:error', (_, data) => cb(data))`
+
+      Make sure the channel names match between ipc-bridge.ts broadcasts and preload listeners.
+
+      ## Success Criteria
+      - Type a message in chat → text streams in real-time (not all at once)
+      - Thinking/reasoning shows in collapsible block while streaming
+      - Tool use shows indicator during execution
+      - Errors display gracefully
+      - `npm run build` passes
+
+  # ══════════════════════════════════════════════════════════════
+  # GROUP 3 — Ambient AI Features (parallel, different IPC namespaces)
+  # Fix transcript analysis routing + digest generation routing
+  # ══════════════════════════════════════════════════════════════
+
+  - title: "WP-3: Transcript Analysis — Route to Listener Agent"
+    parallel_group: 3
+    completed: false
+    description: |
+      ## Objective
+      Currently `useListening.ts` routes transcript chunks to the Chat Agent via
+      `window.prism.chat.send('[TRANSCRIPT ANALYSIS]...')` instead of the dedicated Listener Agent.
+      This means transcript analysis competes with user chat in the same agent session.
+
+      ## v1 Reference
+      In v1 (`C:\Users\snahrup\CascadeProjects\Prism\src\main\ai-engine.ts`), the AnalystAgent
+      has its own `analyze()` method with dedicated IPC channels:
+      - `ai:analyze` → AnalystAgent.analyze()
+      - `analyst:suggestion-delta` → streaming deltas to renderer
+
+      ## Files to Modify
+
+      ### 1. `src/preload/index.ts` — Add `listener.analyze()` to preload API
+      Find the preload API section. Add or verify a `listener` namespace:
+      ```typescript
+      listener: {
+        analyze: (text: string) => ipcRenderer.invoke('listener:analyze', text),
+        onSuggestion: (cb: (data: any) => void) => {
+          ipcRenderer.on('listener:suggestion-delta', (_, data) => cb(data));
+          return () => { ipcRenderer.removeAllListeners('listener:suggestion-delta'); };
+        },
+        onSuggestionEnd: (cb: (data: any) => void) => {
+          ipcRenderer.on('listener:suggestion-end', (_, data) => cb(data));
+          return () => { ipcRenderer.removeAllListeners('listener:suggestion-end'); };
+        },
+      },
+      ```
+
+      ### 2. `src/main/ipc-bridge.ts` — Add `listener:analyze` handler
+      Add a new IPC handler near the chat handlers:
+      ```typescript
+      ipcMain.handle('listener:analyze', async (_event, text: string) => {
+        try {
+          let fullText = '';
+          for await (const event of agents.listener.analyze(text)) {
+            switch (event.type) {
+              case 'text-delta':
+                fullText += event.data;
+                broadcast('listener:suggestion-delta', { type: 'text-delta', data: event.data, agentId: 'listener' });
+                break;
+              case 'complete':
+                broadcast('listener:suggestion-end', { agentId: 'listener', fullText });
+                break;
+              case 'error':
+                broadcast('listener:suggestion-end', { agentId: 'listener', error: event.data });
+                break;
+            }
+          }
+          return fullText;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          broadcast('listener:suggestion-end', { agentId: 'listener', error: msg });
+          return '';
+        }
+      });
+      ```
+
+      Note: Check if `agents.listener` exists in the ipc-bridge scope. It may be structured
+      differently — look at how the agents are passed to the bridge setup function. In v2,
+      agents are initialized via `initializeAgentTeam()` in `src/core/bootstrap.ts`.
+
+      Actually, in v2 the agent team is: `{ bus, state, orchestrator, analyst, digest }` (see
+      `src/main/agents/index.ts`). There is NO `listener` agent in v1's agent team — the
+      "Analyst" agent IS the listener/transcript analyzer. So the handler should call:
+      ```typescript
+      agents.analyst.analyze(text)
+      ```
+      And broadcast on `analyst:suggestion-delta` / `analyst:suggestion-end` channels.
+
+      ### 3. `src/renderer/hooks/useListening.ts` — Fix transcript routing (lines 120-133)
+      Find where transcript chunks are sent for analysis. Change from:
+      ```typescript
+      window.prism.chat.send({ text: '[TRANSCRIPT ANALYSIS] ' + transcriptText })
+      ```
+      To:
+      ```typescript
+      window.prism.listener.analyze(transcriptText)
+      ```
+      Or if using the analyst naming:
+      ```typescript
+      window.prism.analyst?.analyze(transcriptText)
+      ```
+
+      ### 4. `src/renderer/hooks/useAnalyst.ts` — Fix event subscriptions
+      Verify this hook subscribes to `listener:suggestion-delta` / `analyst:suggestion-delta`
+      (whichever naming the preload uses). Make sure it parses the streaming deltas correctly
+      and updates the suggestion display.
+
+      ## Important: Agent Naming
+      v2 was supposed to rename `analyst` → `listener`, but `src/main/agents/index.ts` still
+      exports `AnalystAgent`. Check the actual agent team structure and use consistent naming.
+      The IPC channels should match what the preload and renderer expect.
+
+      ## Success Criteria
+      - Start listening → speak → transcript analysis triggers via Listener/Analyst Agent
+      - Suggestions stream to ListeningView in real-time
+      - Chat Agent is NOT invoked for transcript analysis
+      - `npm run build` passes
+
+  - title: "WP-4: Digest Generation — Route to Summary/Digest Agent"
+    parallel_group: 3
+    completed: false
+    description: |
+      ## Objective
+      `useDigest.ts` (197 lines) generates digests by sending `[DIGEST REQUEST]` to the Chat Agent
+      (line 96: `window.prism.chat.send()`). The dedicated DigestAgent exists and has `digest:complete`
+      IPC wiring that works. Route digest generation through the proper agent.
+
+      ## v1 Reference
+      In v1, `ai-engine.ts` has `generateDigest()` that calls `DigestAgent.generate()`:
+      - `ai:digest` → DigestAgent.generate()
+      - `digest:complete` → renderer receives full digest
+
+      ## Files to Modify
+
+      ### 1. `src/preload/index.ts` — Add/verify `digest.generate()` method
+      Find the `digest` namespace. It should have:
+      ```typescript
+      digest: {
+        generate: (transcript: string, conversation?: string) => ipcRenderer.invoke('digest:generate', { transcript, conversation }),
+        onComplete: (cb: (data: any) => void) => {
+          ipcRenderer.on('digest:complete', (_, data) => cb(data));
+          return () => { ipcRenderer.removeAllListeners('digest:complete'); };
+        },
+      },
+      ```
+      Check if `digest.generate()` already exists. The audit said `digest:complete` IS properly wired,
+      so `onComplete` may already be there.
+
+      ### 2. `src/main/ipc-bridge.ts` — Add `digest:generate` handler
+      Check if this handler exists. If not, add:
+      ```typescript
+      ipcMain.handle('digest:generate', async (_event, payload) => {
+        const { transcript, conversation } = payload;
+        try {
+          const result = await agents.digest.generate(transcript, conversation);
+          // The DigestAgent should emit 'digest:complete' on the bus,
+          // which gets forwarded to renderer via the existing bus subscription
+          return result;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          broadcast('digest:error', { error: msg });
+          throw err;
+        }
+      });
+      ```
+
+      Note: In v1's agent team (`src/main/agents/index.ts`), the digest agent is `digest` in
+      the team: `{ bus, state, orchestrator, analyst, digest }`. Use `agents.digest.generate()`.
+
+      ### 3. `src/renderer/hooks/useDigest.ts` — Fix `generateDigest()` (lines 67-126)
+      Replace the Chat Agent call at line 96:
+      ```typescript
+      // BEFORE (broken):
+      const result = await window.prism.chat.send({ text: '[DIGEST REQUEST] ...' });
+      // AFTER (correct):
+      const result = await window.prism.digest.generate(transcriptText, conversationText);
+      ```
+
+      Also fix `runBackgroundDigest()` (lines 129-159) — it likely has the same routing issue.
+
+      ### 4. Fix `syncToNotion()` stub (lines 178-186)
+      Replace the placeholder with actual directive execution:
+      ```typescript
+      const syncToNotion = async () => {
+        if (!digestText) return;
+        try {
+          await window.prism.chat.send({ text: `NOTION UPDATE: Session Digest\n\n${digestText}` });
+        } catch (err) {
+          console.error('Notion sync failed:', err);
+        }
+      };
+      ```
+      This routes through the Orchestrator which has the NOTION directive.
+
+      ## Success Criteria
+      - Click "Generate Digest" → digest comes from DigestAgent, not Chat Agent
+      - Background digest (auto every 30 min) routes through DigestAgent
+      - `digest:complete` event fires to renderer
+      - `npm run build` passes
+
+  # ══════════════════════════════════════════════════════════════
+  # GROUP 4 — Agent Intelligence Visibility (parallel)
+  # Task pipeline + Cortex/Memory real-time events
+  # ══════════════════════════════════════════════════════════════
+
+  - title: "WP-6: Task Agent Pipeline — Extract → Display tasks"
+    parallel_group: 4
+    completed: false
+    description: |
+      ## Objective
+      The Task Agent exists in v2's agent architecture but has NO IPC channel, NO preload API,
+      and NO renderer hook. Tasks extracted from transcript never reach the UI.
+
+      ## Files to Create/Modify
+
+      ### 1. `src/preload/index.ts` — Add `tasks` namespace
+      Add to the preload API:
+      ```typescript
+      tasks: {
+        getAll: () => ipcRenderer.invoke('tasks:getAll'),
+        triggerExtraction: (text: string) => ipcRenderer.invoke('tasks:extract', text),
+        update: (taskId: string, updates: Record<string, unknown>) => ipcRenderer.invoke('tasks:update', taskId, updates),
+        onNew: (cb: (task: any) => void) => {
+          ipcRenderer.on('tasks:new', (_, task) => cb(task));
+          return () => { ipcRenderer.removeAllListeners('tasks:new'); };
+        },
+        onUpdated: (cb: (task: any) => void) => {
+          ipcRenderer.on('tasks:updated', (_, task) => cb(task));
+          return () => { ipcRenderer.removeAllListeners('tasks:updated'); };
+        },
+      },
+      ```
+
+      ### 2. `src/main/ipc-bridge.ts` — Add task IPC handlers
+      Add handlers for the task namespace:
+      ```typescript
+      ipcMain.handle('tasks:getAll', async () => {
+        return await core.storage.tasks?.getAll() || [];
+      });
+
+      ipcMain.handle('tasks:extract', async (_event, text: string) => {
+        // Route to task agent (check v2 agent team structure for correct reference)
+        return await agents.task?.extractTasks(text) || [];
+      });
+
+      ipcMain.handle('tasks:update', async (_event, taskId: string, updates: Record<string, unknown>) => {
+        return await core.storage.tasks?.update(taskId, updates);
+      });
+      ```
+
+      Also add bus forwarding for task events:
+      ```typescript
+      // In the bus subscription section, add:
+      if (msg.type === 'task:extracted' || msg.type === 'task:new') {
+        broadcast('tasks:new', msg.payload);
+      }
+      if (msg.type === 'task:updated') {
+        broadcast('tasks:updated', msg.payload);
+      }
+      ```
+
+      Note: Check the actual agent team and bus message types in v2. The task agent may post
+      to the bus with different message types than assumed here.
+
+      ### 3. Create `src/renderer/hooks/useTasks.ts`
+      Reference v1's task-related hooks if they exist. Create:
+      ```typescript
+      export function useTasks() {
+        const [tasks, setTasks] = useState<Task[]>([]);
+        const [loading, setLoading] = useState(true);
+
+        useEffect(() => {
+          // Load initial tasks
+          window.prism.tasks.getAll().then((t: Task[]) => {
+            setTasks(t);
+            setLoading(false);
+          });
+
+          // Subscribe to new/updated tasks
+          const unsubNew = window.prism.tasks.onNew((task: Task) => {
+            setTasks(prev => [task, ...prev]);
+          });
+          const unsubUpdated = window.prism.tasks.onUpdated((task: Task) => {
+            setTasks(prev => prev.map(t => t.id === task.id ? task : t));
+          });
+
+          return () => { unsubNew(); unsubUpdated(); };
+        }, []);
+
+        return { tasks, loading };
+      }
+      ```
+
+      ### 4. Wire `TaskBoardView.tsx` to `useTasks()`
+      Read the existing TaskBoardView — it may already have internal state management.
+      If it uses local mock data, replace with the hook. If it uses the hook already, just
+      verify the data flow.
+
+      ### 5. Verify TaskAgent posts structured reports
+      Read `src/core/agents/task-agent.ts` and verify its `extractTasks()` method:
+      - Posts extracted tasks to the bus
+      - Uses a message type that the IPC bridge can forward
+      - Task objects have consistent shape (id, title, description, status, source, etc.)
+
+      ## Success Criteria
+      - Tasks extracted from transcript appear in TaskBoardView
+      - Real-time task events update the view
+      - Task status changes reflect immediately
+      - `npm run build` passes
+
+  - title: "WP-7: Memory/Cortex Real-time Events"
+    parallel_group: 4
+    completed: false
+    description: |
+      ## Objective
+      Memory Agent posts cortex-reports to the bus, but they only broadcast as generic
+      `agent:message` events. CortexView needs dedicated channels for real-time insight
+      and hypothesis updates.
+
+      ## v1 Reference
+      In v1, CortexView subscribes to:
+      - `cortex:insight` — new insight from Cortex Agent
+      - `cortex:hypothesis-update` — hypothesis status change
+      - `cortex:journal` — full journal entry
+      Read v1's `CortexView.tsx` at `C:\Users\snahrup\CascadeProjects\Prism\src\renderer\views\CortexView.tsx`
+      for the exact event structure.
+
+      ## Files to Modify
+
+      ### 1. `src/preload/index.ts` — Add/expand `cortex` namespace
+      Check what's already there. Add if missing:
+      ```typescript
+      cortex: {
+        getInsights: () => ipcRenderer.invoke('cortex:getInsights'),
+        getHypotheses: () => ipcRenderer.invoke('cortex:getHypotheses'),
+        getJournal: () => ipcRenderer.invoke('cortex:getJournal'),
+        triggerAnalysis: () => ipcRenderer.invoke('cortex:trigger'),
+        onNewInsight: (cb: (insight: any) => void) => {
+          ipcRenderer.on('cortex:insight', (_, data) => cb(data));
+          return () => { ipcRenderer.removeAllListeners('cortex:insight'); };
+        },
+        onHypothesisUpdate: (cb: (hypothesis: any) => void) => {
+          ipcRenderer.on('cortex:hypothesis-update', (_, data) => cb(data));
+          return () => { ipcRenderer.removeAllListeners('cortex:hypothesis-update'); };
+        },
+      },
+      ```
+
+      ### 2. `src/main/ipc-bridge.ts` — Add cortex-specific handlers + bus forwarding
+      IPC handlers:
+      ```typescript
+      ipcMain.handle('cortex:getInsights', async () => {
+        return await core.storage.cortex?.getInsights() || [];
+      });
+      ipcMain.handle('cortex:getHypotheses', async () => {
+        return await core.storage.cortex?.getHypotheses() || [];
+      });
+      ipcMain.handle('cortex:getJournal', async () => {
+        return await core.storage.cortex?.getJournal() || [];
+      });
+      ipcMain.handle('cortex:trigger', async () => {
+        agents.memory?.triggerAnalysis();
+      });
+      ```
+
+      Bus forwarding (in the bus subscription):
+      ```typescript
+      if (msg.type === 'cortex:report' || msg.type === 'memory:insight') {
+        broadcast('cortex:insight', msg.payload);
+      }
+      if (msg.type === 'memory:hypothesis') {
+        broadcast('cortex:hypothesis-update', msg.payload);
+      }
+      ```
+
+      Note: Check the actual Memory Agent's bus message types. In v2 the Memory Agent may
+      post under different message types than v1's Cortex Agent.
+
+      ### 3. Wire CortexView to use preload events
+      Read `src/renderer/views/CortexView.tsx`. It may already call `blocks.getAll()` to
+      poll for data. Add real-time subscriptions:
+      ```typescript
+      useEffect(() => {
+        const unsubInsight = window.prism.cortex.onNewInsight((insight) => {
+          setInsights(prev => [insight, ...prev]);
+        });
+        const unsubHypothesis = window.prism.cortex.onHypothesisUpdate((h) => {
+          setHypotheses(prev => prev.map(existing =>
+            existing.id === h.id ? h : existing
+          ));
+        });
+        return () => { unsubInsight(); unsubHypothesis(); };
+      }, []);
+      ```
+
+      ## Success Criteria
+      - CortexView shows insights and hypotheses in real-time (not poll-only)
+      - Manual trigger button works
+      - New insights appear without page refresh
+      - Hypothesis status changes animate in
+      - `npm run build` passes
+
+  # ══════════════════════════════════════════════════════════════
+  # GROUP 5 — Feature Completeness (parallel)
+  # Vision display + Meeting view data binding
+  # ══════════════════════════════════════════════════════════════
+
+  - title: "WP-8: Vision Display — Show screen captures"
+    parallel_group: 5
+    completed: false
+    description: |
+      ## Objective
+      The Vision Agent captures and analyzes screenshots, but no renderer component subscribes
+      to `vision.onCapture()`. The data flows through the system but is never displayed.
+
+      ## Files to Modify
+
+      ### 1. Check existing Vision IPC surface
+      Read `src/main/ipc-bridge.ts` (lines 210-234) — vision handlers exist:
+      - `vision:getStatus` — check if vision is active
+      - `vision:toggle` — start/stop captures
+      - `vision:captureNow` — manual capture
+
+      Read `src/preload/index.ts` — vision namespace:
+      - `vision.getStatus()`
+      - `vision.toggle()`
+      - `vision.captureNow()`
+      - `vision.onCapture(cb)` — subscribe to capture events
+
+      ### 2. Add vision display to an existing view
+      Options:
+      a) Add to SettingsView (simplest — a "Vision" section showing last capture)
+      b) Add to DashboardView (contextual — shows screen activity)
+      c) Create VisionView (most complete — dedicated view)
+
+      Recommendation: Add a collapsible "Screen Context" section to DashboardView:
+      ```tsx
+      const [lastCapture, setLastCapture] = useState<VisionCapture | null>(null);
+      const [visionActive, setVisionActive] = useState(false);
+
+      useEffect(() => {
+        window.prism.vision.getStatus().then(s => setVisionActive(s.active));
+        const unsub = window.prism.vision.onCapture((capture) => {
+          setLastCapture(capture);
+        });
+        return unsub;
+      }, []);
+
+      // In the render:
+      <section className="space-y-2">
+        <h3 className="text-sm font-medium text-white/60">Screen Context</h3>
+        <div className="flex items-center gap-2">
+          <button onClick={() => window.prism.vision.toggle()} ...>
+            {visionActive ? 'Pause Captures' : 'Start Captures'}
+          </button>
+          <button onClick={() => window.prism.vision.captureNow()} ...>
+            Capture Now
+          </button>
+        </div>
+        {lastCapture && (
+          <div className="rounded-lg bg-white/5 p-3">
+            <img src={lastCapture.thumbnail} className="rounded max-h-40 w-full object-cover" />
+            <p className="text-xs text-white/40 mt-1">{lastCapture.ocrText?.slice(0, 200)}</p>
+            {lastCapture.analysis && <p className="text-sm text-white/70 mt-2">{lastCapture.analysis}</p>}
+          </div>
+        )}
+      </section>
+      ```
+
+      ### 3. Verify bus forwarding for vision events
+      In `ipc-bridge.ts` bus subscription (lines 329-334), verify `vision:capture` events
+      are forwarded with the right structure (thumbnail, ocrText, analysis).
+
+      ## Success Criteria
+      - Vision toggle button starts/stops captures
+      - "Capture Now" takes immediate screenshot
+      - Last capture displays with thumbnail and OCR text
+      - `npm run build` passes
+
+  - title: "WP-10: Meeting View Data Binding"
+    parallel_group: 5
+    completed: false
+    description: |
+      ## Objective
+      MeetingView has UI but renders with no props from App.tsx. Meeting lifecycle events
+      (phase changes, coaching cards, prep/debrief) don't flow from agents to renderer.
+
+      ## v1 Reference
+      v1's meeting system (`C:\Users\snahrup\CascadeProjects\Prism\src\renderer\views\ListeningView.tsx`
+      and `C:\Users\snahrup\CascadeProjects\Prism\src\renderer\components\MeetingCoachingCards.tsx`)
+      shows the full meeting flow:
+      - Meeting detection via calendar events
+      - Phase transitions: prep → active → debrief
+      - Real-time coaching cards during meeting
+      - Post-meeting debrief generation
+
+      ## Files to Modify
+
+      ### 1. Check MeetingView component signature
+      Read `src/renderer/views/MeetingView.tsx`. Determine:
+      - What props it expects
+      - What internal state it manages
+      - What preload APIs it calls (or should call)
+
+      ### 2. Check useMeeting hook
+      Read `src/renderer/hooks/useMeeting.ts`. Determine:
+      - What meeting state it manages
+      - What events it subscribes to
+      - What's missing (phase transitions, coaching, prep/debrief)
+
+      ### 3. Wire App.tsx → MeetingView
+      Read `src/renderer/App.tsx` and find where MeetingView is rendered (in ViewRouter).
+      Pass required props from the meeting hook to the view.
+
+      ### 4. Add meeting event IPC channels if needed
+      Check preload for `meeting.*` namespace. May need:
+      ```typescript
+      meeting: {
+        getPhase: () => ipcRenderer.invoke('meeting:getPhase'),
+        onPhaseChange: (cb) => ipcRenderer.on('meeting:phase-change', (_, data) => cb(data)),
+        onCoachingCard: (cb) => ipcRenderer.on('meeting:coaching-card', (_, data) => cb(data)),
+        startPrep: (meetingId: string) => ipcRenderer.invoke('meeting:startPrep', meetingId),
+        requestDebrief: () => ipcRenderer.invoke('meeting:debrief'),
+      },
+      ```
+
+      ### 5. Add meeting event generation in agents
+      Meeting events should come from the Analyst Agent during active listening when a
+      meeting is detected (via calendar integration). Check if the Analyst Agent has
+      meeting-specific logic or if it needs to be added.
+
+      ## Success Criteria
+      - Meeting view shows current meeting phase
+      - Coaching cards appear during active meeting
+      - Prep/debrief phases transition correctly
+      - `npm run build` passes
+
+  # ══════════════════════════════════════════════════════════════
+  # GROUP 6 — v1 Ports (sequential, largest effort)
+  # Email and Teams views require porting v1 integration code
+  # ══════════════════════════════════════════════════════════════
+
+  - title: "WP-9: Missing Views — Email (Outlook)"
+    parallel_group: 6
+    completed: false
+    description: |
+      ## Objective
+      No `EmailView.tsx` exists in v2. Port from v1's `EmailInboxView.tsx`.
+
+      ## v1 Reference
+      - View: `C:\Users\snahrup\CascadeProjects\Prism\src\renderer\views\EmailInboxView.tsx`
+      - Hook: `C:\Users\snahrup\CascadeProjects\Prism\src\renderer\hooks\` (check for useEmail or useOutlook)
+      - Preload: `C:\Users\snahrup\CascadeProjects\Prism\src\preload\index.ts` (search for `outlook.*`)
+      - Main: `C:\Users\snahrup\CascadeProjects\Prism\src\main\index.ts` (search for Outlook handlers)
+      - Integration: `C:\Users\snahrup\CascadeProjects\Prism\src\main\outlook-bridge/` directory
+
+      ## Steps
+
+      ### 1. Read v1 EmailInboxView
+      Understand the component structure, props, state, and data flow.
+
+      ### 2. Check v2 integrations
+      Read `src/core/integrations/` in v2 — there may already be an MS Graph integration.
+      v2's `CLAUDE.md` mentions MS Graph integration exists.
+
+      ### 3. Create `src/renderer/views/EmailView.tsx`
+      Port from v1, adapting to v2's:
+      - Claude Cowork design system (warm tones, breathable spacing)
+      - Hook-based architecture
+      - Preload API patterns
+
+      ### 4. Add IPC channels
+      In preload and ipc-bridge, add `outlook.*` or `email.*` namespace matching v2's
+      integration layer.
+
+      ### 5. Update ViewRouter
+      In ViewRouter.tsx, replace the `email` stub with the actual import:
+      ```typescript
+      const EmailView = lazy(() => import('../views/EmailView'));
+      ```
+
+      ## Success Criteria
+      - EmailView renders with Outlook inbox data
+      - Email read/send via v2 integration layer
+      - Design matches v2 Claude Cowork aesthetic
+      - `npm run build` passes
+
+  - title: "WP-9b: Missing Views — Teams"
+    parallel_group: 6
+    completed: false
+    description: |
+      ## Objective
+      No `TeamsView.tsx` exists in v2. Port from v1's Teams integration.
+
+      ## v1 Reference
+      - View: Check `C:\Users\snahrup\CascadeProjects\Prism\src\renderer\views\` for TeamsView or similar
+      - Integration: `C:\Users\snahrup\CascadeProjects\Prism\src\main\` (search for Teams/CDP bridge)
+      - DOM Selectors: See MEMORY.md "Teams CDP Bridge — Key DOM Selectors"
+      - Debug scripts: `debug-teams-*.js` files in Prism root
+
+      ## Teams CDP Bridge Notes (from memory)
+      Teams v2 uses WebView2 (Chromium-based). The CDP bridge connects via Chrome DevTools Protocol.
+      Key selectors:
+      - Compose: `[data-tid="ckeditor"]` + CKEditor 5 API
+      - Send: `[data-tid="newMessageCommands-send"]`
+      - Messages: `[data-tid="chat-pane-message"]`
+      - Author: `[data-tid="message-author-name"]`
+
+      ## Steps
+
+      ### 1. Read v1 Teams implementation
+      Find TeamsView and the CDP bridge code. Understand the architecture.
+
+      ### 2. Check v2 integrations
+      Read `src/core/integrations/` for MS Graph or Teams integration.
+      v2's CLAUDE.md mentions MS Graph in the integrations list.
+
+      ### 3. Create `src/renderer/views/TeamsView.tsx`
+      Port from v1, adapting to v2's design system and architecture.
+
+      ### 4. Add IPC channels
+      Add `teams.*` namespace to preload and ipc-bridge.
+
+      ### 5. Update ViewRouter
+      Replace the `teams` stub with actual import.
+
+      ## Success Criteria
+      - TeamsView renders with Teams chat data
+      - Message send via CKEditor integration
+      - Design matches v2 Claude Cowork aesthetic
+      - `npm run build` passes

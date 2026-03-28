@@ -28,10 +28,14 @@ const TYPE_COLORS: Record<MessageType, string> = {
   'alert': 'var(--accent-error)',
   'directive-result': 'var(--accent-secondary)',
   'session-event': 'var(--text-tertiary)',
+  'digest-trigger': 'var(--accent-warning, var(--accent-secondary))',
+  'meeting-prep-trigger': 'var(--accent-warning, var(--accent-secondary))',
+  'directive-trigger': 'var(--accent-warning, var(--accent-secondary))',
+  'proactive-notify': 'var(--accent-info)',
 };
 
 const AGENT_IDS = ['', 'chat', 'listener', 'memory', 'summary', 'task', 'vision', 'system', 'external'];
-const MSG_TYPES = ['', 'report', 'request', 'response', 'alert', 'directive-result', 'session-event'];
+const MSG_TYPES = ['', 'report', 'request', 'response', 'alert', 'directive-result', 'session-event', 'digest-trigger', 'meeting-prep-trigger', 'directive-trigger', 'proactive-notify'];
 
 /**
  * Normalize the raw API response into a consistent shape.
@@ -129,7 +133,7 @@ export function MessageLog({ sseEvents }: Props) {
   // Initial fetch + polling
   useEffect(() => {
     fetchMessages(true);
-    const interval = setInterval(() => fetchMessages(false), 15_000);
+    const interval = setInterval(() => { if (!document.hidden) fetchMessages(false); }, 15_000);
     return () => clearInterval(interval);
   }, [fetchMessages]);
 

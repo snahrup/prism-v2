@@ -71,9 +71,12 @@ export function ObservationViewer({ sseEvents }: Props) {
   const listRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(true);
 
-  // Track only observation-type SSE events to avoid re-fetching on unrelated events
+  // Track observation-sourced SSE events (server maps observations to these named types)
+  const OBSERVATION_SSE_TYPES = new Set([
+    'memory:update', 'suggestion:new', 'agent:health', 'message:new', 'tool:activity',
+  ]);
   const observationEventCount = useMemo(
-    () => sseEvents.filter(e => e.type === 'observation').length,
+    () => sseEvents.filter(e => OBSERVATION_SSE_TYPES.has(e.type)).length,
     [sseEvents],
   );
 
@@ -97,16 +100,14 @@ export function ObservationViewer({ sseEvents }: Props) {
 
   const fetchStats = useCallback(async () => {
     try {
-      // Stats endpoint returns flat JSON (no data wrapper).
-      // request() tries envelope.data which may be undefined.
-      // Fetch directly to get the flat shape.
       const res = await fetch('/prism-api/api/observations/stats?hours=1');
       if (!res.ok) return;
       const json = await res.json();
       if (!mountedRef.current) return;
-      // The response is flat: { ok, byAgent, byType, total, sinceMs }
-      if (json.byType && typeof json.total === 'number') {
-        setStats({ byType: json.byType, total: json.total });
+      // Response is wrapped in ok() envelope: { ok, data: { byAgent, byType, total, sinceMs } }
+      const data = json.data ?? json;
+      if (data.byType && typeof data.total === 'number') {
+        setStats({ byType: data.byType, total: data.total });
       }
     } catch {
       // Non-critical

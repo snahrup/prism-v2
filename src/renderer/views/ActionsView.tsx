@@ -240,7 +240,7 @@ export default function ActionsView({ onBack }: Props) {
 
   if (loading) {
     return (
-      <div className="prism-grid-bg flex items-center justify-center h-full gap-3" style={{ color: 'var(--text-secondary)' }}>
+      <div className="prism-grid-bg gs-page-enter flex items-center justify-center h-full gap-3" style={{ color: 'var(--text-secondary)' }}>
         <Loader2 className="w-5 h-5 animate-spin" />
         <span className="ui-text" style={{ fontSize: '0.8125rem' }}>Loading actions...</span>
       </div>
@@ -250,7 +250,7 @@ export default function ActionsView({ onBack }: Props) {
   // ── Render ─────────────────────────────────────────────────
 
   return (
-    <div className="prism-grid-bg flex flex-col h-full" style={{ padding: '1.5rem' }}>
+    <div className="prism-grid-bg gs-page-enter flex flex-col h-full" style={{ padding: '1.5rem' }}>
       {/* Header */}
       <div className="shrink-0" style={{ marginBottom: '1rem' }}>
         <div className="flex items-center gap-4">
@@ -318,7 +318,7 @@ export default function ActionsView({ onBack }: Props) {
               key={key}
               onClick={() => setFilter(key)}
               style={{
-                padding: '0.3125rem 0.75rem',
+                padding: '0.25rem 0.75rem',
                 borderRadius: 'var(--radius-md)',
                 fontSize: '0.75rem',
                 fontWeight: 500,
@@ -350,8 +350,8 @@ export default function ActionsView({ onBack }: Props) {
         <div style={{
           marginBottom: '0.75rem', padding: '0.5rem 0.75rem',
           borderRadius: 'var(--radius-md)',
-          background: 'rgba(184, 92, 92, 0.1)',
-          border: '1px solid rgba(184, 92, 92, 0.2)',
+          background: 'color-mix(in srgb, var(--accent-error) 10%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--accent-error) 20%, transparent)',
           fontSize: '0.75rem', color: 'var(--accent-error)',
         }}>
           {error}
@@ -362,10 +362,11 @@ export default function ActionsView({ onBack }: Props) {
       <div className="flex-1 min-h-0 overflow-y-auto" style={{ paddingRight: '0.5rem' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', paddingBottom: '1rem' }}>
           <AnimatePresence mode="popLayout">
-            {sortedActions.map((action) => (
+            {sortedActions.map((action, idx) => (
               <ActionCardItem
                 key={action.id}
                 action={action}
+                index={idx}
                 onApprove={handleApprove}
                 onReject={handleReject}
               />
@@ -376,14 +377,14 @@ export default function ActionsView({ onBack }: Props) {
             <div className="flex flex-col items-center justify-center gap-4 py-16 text-center">
               {filter === 'pending' ? (
                 <>
-                  <CheckCircle2 className="w-10 h-10" style={{ color: 'var(--accent-success)', opacity: 0.3 }} />
+                  <CheckCircle2 className="w-10 h-10 gs-float" style={{ color: 'var(--accent-success)', opacity: 0.3 }} />
                   <p className="ai-text" style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.75 }}>
                     All clear. No pending approvals at the moment.
                   </p>
                 </>
               ) : (
                 <>
-                  <Shield className="w-10 h-10" style={{ color: 'var(--text-tertiary)', opacity: 0.15 }} />
+                  <Shield className="w-10 h-10 gs-float" style={{ color: 'var(--text-tertiary)', opacity: 0.15 }} />
                   <p className="ai-text" style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.75 }}>
                     No actions to display.
                   </p>
@@ -400,9 +401,10 @@ export default function ActionsView({ onBack }: Props) {
 // ── Action Card ──────────────────────────────────────────────
 
 function ActionCardItem({
-  action, onApprove, onReject,
+  action, index, onApprove, onReject,
 }: {
   action: ActionCard;
+  index: number;
   onApprove: (id: string) => void;
   onReject: (id: string) => void;
 }) {
@@ -420,7 +422,7 @@ function ActionCardItem({
       exit={{ opacity: 0, x: -100, height: 0, marginBottom: 0, transition: { duration: 0.3 } }}
       transition={{ duration: 0.2 }}
     >
-      <div className="prism-card" style={{ padding: '0.75rem 1rem', opacity: isResolved ? 0.6 : 1 }}>
+      <div className="prism-card gs-stagger-card" style={{ padding: '0.75rem 1rem', opacity: isResolved ? 0.6 : 1, '--i': Math.min(index, 14) } as React.CSSProperties}>
         {/* Main row */}
         <div className="flex items-start gap-3">
           {/* Type icon */}

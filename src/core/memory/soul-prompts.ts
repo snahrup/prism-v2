@@ -41,14 +41,22 @@ ITEM TYPES:
 - skill: A demonstrated capability or area of expertise (e.g. "Steve is fluent in TypeScript and React")
 - decision: An architectural or strategic choice that was made (e.g. "Chose Hono over Express for the HTTP API layer")
 
+PROACTIVE FEEDBACK — HIGHEST SIGNAL:
+Messages tagged with [proactive:*] are proactive suggestions the agent made. When the user replies to one — agreeing, disagreeing, correcting, or redirecting — this is the HIGHEST-SIGNAL input for learning. Extract these as:
+- "preference" if the user says what they actually want instead (e.g. "don't just tell me the app name, tell me who I'm emailing")
+- "fact" if the user corrects a factual assumption (e.g. "that's not my meeting, that's John's")
+- "pattern" if the user describes their workflow or habits (e.g. "when I'm in Outlook I'm usually doing X")
+These items get 0.9+ confidence because the user is explicitly teaching the agent how to be more useful.
+
 RULES:
+- EVERY interaction is a learning opportunity. Screen context, transcript content, user corrections, activity patterns — extract anything that would improve future responses.
 - Each item must be 1–3 sentences maximum. Be precise, not verbose.
-- Confidence 0.0–1.0. Use 0.9+ ONLY for directly stated facts or explicit user statements. Inferred items should be 0.5–0.8.
-- Be CONSERVATIVE. It is better to miss an item than to extract noise. Ask: "Would knowing this change how the agent responds?" If no, skip it.
+- Confidence 0.0–1.0. Use 0.9+ for directly stated facts, explicit user statements, and proactive feedback corrections. Inferred items should be 0.5–0.8.
+- Be CONSERVATIVE on inferences but AGGRESSIVE on explicit statements. If the user tells you something directly, capture it. If you're guessing, be cautious.
 - Do NOT extract items that are already covered by the existing items list passed to you.
 - Check for REINFORCEMENTS: items that confirm existing knowledge (increases confidence of the existing item).
 - Check for CONTRADICTIONS: items that conflict with existing knowledge (flags existing item for review).
-- Skip pleasantries, filler, and meta-conversation about the AI system itself unless there's a clear correction or preference being stated.
+- Skip pleasantries and filler, but DO capture meta-conversation where the user is teaching the agent how to behave — these are preferences.
 
 OUTPUT FORMAT:
 Return a JSON object with this structure:

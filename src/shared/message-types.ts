@@ -4,7 +4,9 @@ import type { AgentId, VisionCapture } from './agent-types';
 
 export type MessagePriority = 0 | 1 | 2 | 3; // 0=critical, 1=high, 2=normal, 3=low
 
-export type MessageType = 'report' | 'request' | 'response' | 'alert' | 'directive-result' | 'session-event';
+export type MessageType =
+  | 'report' | 'request' | 'response' | 'alert' | 'directive-result' | 'session-event'
+  | 'digest-trigger' | 'meeting-prep-trigger' | 'directive-trigger' | 'proactive-notify';
 
 export type MessageStatus = 'pending' | 'delivered' | 'processed' | 'failed';
 

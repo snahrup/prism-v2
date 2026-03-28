@@ -26,3 +26,8 @@ CLAUDE.md
 logs/security/
 .windsurf\rules\openmemory.md
 CLAUDE.md
+
+# Codebase Mapper (auto-generated)
+CODEBASE.md
+CODEBASE.html
+.codebase-map-dirty

@@ -91,13 +91,15 @@ export class MSGraphClient {
     folder?: string;
     top?: number;
     unreadOnly?: boolean;
+    search?: string;
   }): Promise<OutlookEmail[]> {
     const folder = options?.folder || 'inbox';
     const top = options?.top || 25;
     const filter = options?.unreadOnly ? '&$filter=isRead eq false' : '';
+    const search = options?.search ? `&$search="${encodeURIComponent(options.search)}"` : '';
 
     const data = await this.request<{ value: any[] }>(
-      `/me/mailFolders/${folder}/messages?$top=${top}&$orderby=receivedDateTime desc&$select=id,subject,from,toRecipients,ccRecipients,bodyPreview,body,receivedDateTime,isRead,hasAttachments,importance,flag,conversationId,parentFolderId,webLink${filter}`
+      `/me/mailFolders/${folder}/messages?$top=${top}&$orderby=receivedDateTime desc&$select=id,subject,from,toRecipients,ccRecipients,bodyPreview,body,receivedDateTime,isRead,hasAttachments,importance,flag,conversationId,parentFolderId,webLink${filter}${search}`
     );
 
     return (data.value || []).map((m: any) => this.mapEmail(m));
@@ -135,10 +137,21 @@ export class MSGraphClient {
   }
 
   /**
-   * Reply to an existing email.
+   * Get a single email message by ID.
    */
-  async replyToEmail(messageId: string, body: string): Promise<void> {
-    await this.request(`/me/messages/${messageId}/reply`, {
+  async getMessage(messageId: string): Promise<OutlookEmail> {
+    const data = await this.request<any>(
+      `/me/messages/${messageId}?$select=id,subject,bodyPreview,body,from,toRecipients,ccRecipients,receivedDateTime,isRead,hasAttachments,importance,flag`
+    );
+    return this.mapEmail(data);
+  }
+
+  /**
+   * Reply to an existing email. Set replyAll=true to reply to all recipients.
+   */
+  async replyToEmail(messageId: string, body: string, replyAll?: boolean): Promise<void> {
+    const endpoint = replyAll ? 'replyAll' : 'reply';
+    await this.request(`/me/messages/${messageId}/${endpoint}`, {
       method: 'POST',
       body: JSON.stringify({
         comment: body,
@@ -323,17 +336,18 @@ export class MSGraphClient {
           },
         });
 
-        // Rate limited — check Retry-After header
+        // Rate limited — check Retry-After header (doesn't consume a retry attempt)
         if (response.status === 429) {
           const retryAfter = response.headers.get('Retry-After');
-          const waitMs = retryAfter ? parseInt(retryAfter, 10) * 1000 : RETRY_BACKOFF_MS * Math.pow(2, attempt);
-          console.warn(`[MSGraph] Rate limited (429). Retry-After: ${retryAfter}s. Waiting ${waitMs}ms...`);
+          const waitMs = this.parseRetryAfter(retryAfter, attempt);
+          console.warn(`[MSGraph] Rate limited (429). Waiting ${waitMs}ms...`);
           await this.sleep(waitMs);
+          attempt--; // Don't consume a retry attempt for rate limits
           continue;
         }
 
-        // Retryable server error
-        if (RETRYABLE_STATUS_CODES.includes(response.status) && attempt < MAX_RETRIES) {
+        // Retryable server error (503, 504 only — 429 handled above)
+        if (response.status !== 429 && RETRYABLE_STATUS_CODES.includes(response.status) && attempt < MAX_RETRIES) {
           console.warn(`[MSGraph] ${response.status} on ${endpoint}, retry ${attempt + 1}/${MAX_RETRIES}`);
           lastError = this.createError(response.status, 'ServerError', `HTTP ${response.status}`);
           continue;
@@ -427,7 +441,7 @@ export class MSGraphClient {
       busyStatus: this.showAsToBusyStatus(e.showAs),
       isRecurring: e.isRecurring ?? false,
       allDayEvent: e.isAllDay ?? false,
-      meetingStatus: this.mapMeetingStatus(e.type),
+      meetingStatus: this.mapMeetingStatus(e.type, e.responseStatus?.response),
       responseStatus: this.mapResponseStatus(e.responseStatus?.response),
       attendees: (e.attendees || []).map((a: any) => this.mapAttendee(a)),
       categories: e.categories || [],
@@ -489,13 +503,18 @@ export class MSGraphClient {
     }
   }
 
-  private mapMeetingStatus(type: string | undefined): CalendarEvent['meetingStatus'] {
+  private mapMeetingStatus(type: string | undefined, responseStatus?: string): CalendarEvent['meetingStatus'] {
     switch (type) {
       case 'singleInstance':
       case 'occurrence':
       case 'seriesMaster':
-        return 'meeting';
       case 'exception':
+        // If user is not the organizer and hasn't responded, it's a received invite
+        if (responseStatus && responseStatus !== 'organizer' &&
+            responseStatus !== 'accepted' && responseStatus !== 'tentativelyAccepted' &&
+            responseStatus !== 'declined') {
+          return 'received';
+        }
         return 'meeting';
       default:
         return 'non-meeting';
@@ -515,6 +534,20 @@ export class MSGraphClient {
   }
 
   // ── Internal: Helpers ─────────────────────────────────────────
+
+  /** Parse Retry-After header (seconds or HTTP-date) into milliseconds. */
+  private parseRetryAfter(header: string | null, attempt: number): number {
+    if (!header) return RETRY_BACKOFF_MS * Math.pow(2, attempt);
+    const seconds = parseInt(header, 10);
+    if (!isNaN(seconds)) return seconds * 1000;
+    // Try parsing as HTTP-date
+    const date = new Date(header);
+    if (!isNaN(date.getTime())) {
+      const delta = date.getTime() - Date.now();
+      return delta > 0 ? delta : RETRY_BACKOFF_MS;
+    }
+    return RETRY_BACKOFF_MS * Math.pow(2, attempt);
+  }
 
   private createError(status: number, code: string, message: string): GraphError & Error {
     const err = new Error(message) as Error & GraphError;

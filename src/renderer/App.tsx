@@ -87,12 +87,12 @@ export default function App() {
   }
 
   // ── View state ──
-  const [view, setView] = useState<AppView>('cortex');
+  const [view, setView] = useState<AppView>('listening');
   const viewRef = useRef(view);
   useEffect(() => { viewRef.current = view; }, [view]);
 
   // ── Chat panel state ──
-  const [chatPanelOpen, setChatPanelOpen] = useState(true);
+  const [chatPanelOpen, setChatPanelOpen] = useState(false);
   const [subprocessPanelOpen, setSubprocessPanelOpen] = useState(false);
 
   // ── Hooks ──
@@ -352,11 +352,8 @@ export default function App() {
             isChatStreaming={coordinator.isChatStreaming}
             mode={listening.mode}
             handleModeChange={handleModeChange}
-            sessionStartTime={listening.sessionStartTime}
-            deepgramStatus={listening.deepgramStatus}
             isListening={listening.isListening}
             handleChat={chat.handleChat}
-            activeWindow={listening.activeWindow}
             wordCount={listening.getWordCount()}
             onToggleListening={handleToggleListening}
             digestText={digest.digestText}

@@ -30,65 +30,93 @@ import {
 // method. This helper routes calls through the Prism HTTP API at :3788, or
 // falls back to the preload's settings namespace where needed.
 //
-// NOTE: The backend routes for Jira CRUD do not exist yet (see AUDIT doc).
-// This helper is structured so that once they do, the view will work
-// out of the box. In the meantime, every call is wrapped in try/catch and
-// returns sensible fallbacks so the view renders without crashing.
+// Backend routes are now live at /api/jira/*. All responses use the
+// standard Prism API envelope: { ok: true, data: T } — unwrap via .data.
 
-const PRISM_API = 'http://localhost:3788';
+const PRISM_API = 'http://localhost:3788/api';
+
+/** Unwrap Prism API envelope: { ok, data: T } → T */
+function unwrap<T>(json: any): T {
+  return json?.data ?? json;
+}
+
+/** Cache the bearer token for HTTP API calls. */
+let _cachedToken: string | null = null;
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  if (!_cachedToken) {
+    try {
+      _cachedToken = await (window as any).prism.api.getToken();
+    } catch {
+      // Fallback: no auth (dev mode, dashboard standalone)
+    }
+  }
+  return _cachedToken
+    ? { 'Authorization': `Bearer ${_cachedToken}`, 'Content-Type': 'application/json' }
+    : { 'Content-Type': 'application/json' };
+}
 
 const jiraApi = {
   async getProjects(): Promise<JiraProject[]> {
-    const res = await fetch(`${PRISM_API}/jira/projects`);
+    const headers = await getAuthHeaders();
+    const res = await fetch(`${PRISM_API}/jira/projects`, { headers });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
-    return json.data ?? json.projects ?? json ?? [];
+    const data = unwrap<{ projects?: JiraProject[] }>(json);
+    return data.projects ?? (Array.isArray(data) ? data : []);
   },
   async getProjectStatuses(projectKey: string): Promise<JiraProjectStatus[]> {
-    const res = await fetch(`${PRISM_API}/jira/projects/${projectKey}/statuses`);
+    const headers = await getAuthHeaders();
+    const res = await fetch(`${PRISM_API}/jira/projects/${projectKey}/statuses`, { headers });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
-    return json.data ?? json.statuses ?? json ?? [];
+    const data = unwrap<{ statuses?: JiraProjectStatus[] }>(json);
+    return data.statuses ?? (Array.isArray(data) ? data : []);
   },
   async search(jql: string, maxResults = 100): Promise<JiraIssue[]> {
-    const res = await fetch(`${PRISM_API}/jira/search?jql=${encodeURIComponent(jql)}&maxResults=${maxResults}`);
+    const headers = await getAuthHeaders();
+    const res = await fetch(`${PRISM_API}/jira/search?jql=${encodeURIComponent(jql)}&maxResults=${maxResults}`, { headers });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
-    return json.data ?? json.issues ?? json ?? [];
+    const data = unwrap<{ issues?: JiraIssue[] }>(json);
+    return data.issues ?? (Array.isArray(data) ? data : []);
   },
   async getSubtasks(parentKey: string): Promise<JiraIssue[]> {
-    const res = await fetch(`${PRISM_API}/jira/issues/${parentKey}/subtasks`);
+    const headers = await getAuthHeaders();
+    const res = await fetch(`${PRISM_API}/jira/issues/${parentKey}/subtasks`, { headers });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
-    return json.data ?? json.subtasks ?? json ?? [];
+    const data = unwrap<{ subtasks?: JiraIssue[] }>(json);
+    return data.subtasks ?? (Array.isArray(data) ? data : []);
   },
   async getTransitions(issueKey: string): Promise<Array<{ id: string; name: string; to: { name: string } }>> {
-    const res = await fetch(`${PRISM_API}/jira/issues/${issueKey}/transitions`);
+    const headers = await getAuthHeaders();
+    const res = await fetch(`${PRISM_API}/jira/issues/${issueKey}/transitions`, { headers });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
-    return json.data ?? json.transitions ?? json ?? [];
+    const data = unwrap<{ transitions?: any[] }>(json);
+    return data.transitions ?? (Array.isArray(data) ? data : []);
   },
-  async transition(issueKey: string, transitionId: string): Promise<void> {
+  async transition(issueKey: string, transitionName: string): Promise<void> {
+    const headers = await getAuthHeaders();
     const res = await fetch(`${PRISM_API}/jira/issues/${issueKey}/transitions`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ transitionId }),
+      headers,
+      body: JSON.stringify({ transitionName }),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
   },
   async addComment(issueKey: string, body: string): Promise<void> {
+    const headers = await getAuthHeaders();
     const res = await fetch(`${PRISM_API}/jira/issues/${issueKey}/comments`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ body }),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
   },
   async fetchThumbnail(url: string): Promise<string> {
-    const res = await fetch(`${PRISM_API}/jira/proxy/thumbnail?url=${encodeURIComponent(url)}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
-    return json.data ?? json.dataUrl ?? '';
+    // Thumbnail proxy not yet implemented — return empty
+    return '';
   },
 };
 
@@ -306,11 +334,11 @@ export default function JiraBoardView({ onBack }: Props) {
     }
   }, [selectedProject, fetchIssues]);
 
-  // Auto-refresh every 30s
+  // Auto-refresh every 30s (pauses when tab is hidden to save API calls)
   useEffect(() => {
     if (!selectedProject) return;
     pollRef.current = setInterval(() => {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || document.hidden) return;
       if (parentIssue) {
         jiraApi.getSubtasks(parentIssue.key)
           .then((subs) => { if (mountedRef.current) setSubtasks(subs); })
@@ -401,7 +429,7 @@ export default function JiraBoardView({ onBack }: Props) {
         t.name.toLowerCase() === targetStatusName.toLowerCase()
       );
       if (match) {
-        await jiraApi.transition(issueKey, match.id);
+        await jiraApi.transition(issueKey, match.name);
         if (!mountedRef.current) return;
         setRecentlyMoved((prev) => new Set(prev).add(issueKey));
         const timer = setTimeout(() => {
@@ -446,7 +474,7 @@ export default function JiraBoardView({ onBack }: Props) {
   if (projects.length === 0 && !projectsLoading) {
     return (
       <div className="prism-grid-bg flex flex-col items-center justify-center gap-5 py-20 text-center">
-        <Settings className="w-12 h-12" style={{ color: 'var(--text-tertiary)', opacity: 0.3 }} />
+        <Settings className="w-12 h-12 gs-float" style={{ color: 'var(--text-tertiary)', opacity: 0.3 }} />
         <div>
           <p style={{ fontSize: '0.9375rem', fontWeight: 500, color: 'var(--text-primary)' }}>No Jira projects found</p>
           <p style={{ fontSize: '0.8125rem', color: 'var(--text-tertiary)', marginTop: '0.5rem' }}>
@@ -458,7 +486,7 @@ export default function JiraBoardView({ onBack }: Props) {
   }
 
   return (
-    <div className="prism-grid-bg flex flex-col gap-4 h-full" style={{ padding: '1.5rem' }}>
+    <div className="prism-grid-bg flex flex-col gap-4 h-full gs-page-enter" style={{ padding: '1.5rem' }}>
       {/* Header */}
       <div className="flex items-center gap-4 flex-wrap">
         {/* Back from subtask view */}
@@ -707,10 +735,11 @@ function KanbanColumn({
       <div className="flex-1 min-h-0 overflow-y-auto" style={{ padding: '0.5rem' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
           <AnimatePresence mode="popLayout">
-            {issues.map((issue) => (
+            {issues.map((issue, idx) => (
               <IssueCard
                 key={issue.key}
                 issue={issue}
+                index={idx}
                 onClick={() => onSelect(issue)}
                 onDrillInto={() => onDrillInto(issue)}
                 isTransitioning={transitioning.has(issue.key)}
@@ -733,9 +762,10 @@ function KanbanColumn({
 // ── Issue Card ──────────────────────────────────────────────
 
 function IssueCard({
-  issue, onClick, onDrillInto, isTransitioning = false, isRecentlyMoved = false, isSubtaskView = false,
+  issue, index = 0, onClick, onDrillInto, isTransitioning = false, isRecentlyMoved = false, isSubtaskView = false,
 }: {
   issue: JiraIssue;
+  index?: number;
   onClick: () => void;
   onDrillInto?: () => void;
   isTransitioning?: boolean;
@@ -772,11 +802,12 @@ function IssueCard({
       exit={{ opacity: 0, x: -16, scale: 0.95 }}
       transition={{ duration: isRecentlyMoved ? 1.5 : 0.15 }}
       draggable
-      className="prism-card cursor-pointer group relative"
+      className="prism-card cursor-pointer group relative gs-stagger-card"
       style={{
+        '--i': Math.min(index, 14),
         padding: '0.75rem',
         cursor: isTransitioning ? 'wait' : 'pointer',
-      }}
+      } as React.CSSProperties}
       onClick={onClick}
     >
       {/* Priority indicator stripe */}
@@ -842,7 +873,7 @@ function IssueCard({
           {issue.labels.slice(0, 4).map((label) => (
             <span key={label} style={{
               fontSize: '0.5625rem',
-              padding: '0.0625rem 0.375rem',
+              padding: '0.125rem 0.375rem',
               borderRadius: 'var(--radius-sm)',
               border: '1px solid var(--border-subtle)',
               color: 'var(--accent-info)',
@@ -931,15 +962,15 @@ function IssueTypeIcon({ type }: { type: string }) {
   const lower = type.toLowerCase();
   const cfg = lower === 'bug' ? { bg: 'var(--accent-error)', letter: 'B' }
     : (lower === 'story' || lower === 'user story') ? { bg: 'var(--accent-success)', letter: 'S' }
-    : lower === 'epic' ? { bg: '#8B6B9A', letter: 'E' }
+    : lower === 'epic' ? { bg: 'var(--accent-primary)', letter: 'E' }
     : lower.includes('sub') ? { bg: 'var(--accent-info)', letter: 'ST' }
     : { bg: 'var(--accent-info)', letter: 'T' };
 
   return (
     <div style={{
-      width: '16px', height: '16px', borderRadius: '3px',
+      width: '16px', height: '16px', borderRadius: 'var(--radius-sm)',
       background: cfg.bg, display: 'flex', alignItems: 'center', justifyContent: 'center',
-      fontSize: '8px', color: '#fff', fontWeight: 700, flexShrink: 0,
+      fontSize: '8px', color: 'var(--text-inverse)', fontWeight: 700, flexShrink: 0,
     }} title={type}>
       {cfg.letter}
     </div>
@@ -1003,16 +1034,15 @@ function IssueDetailOverlay({
   }, [issue, comment]);
 
   return (
-    <div style={{
+    <div className="gs-modal-backdrop" style={{
       position: 'fixed', inset: 0, zIndex: 100,
       display: 'flex', alignItems: 'center', justifyContent: 'center',
-      background: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(4px)',
     }} onClick={onClose}>
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.95 }}
-        className="prism-card"
+        className="prism-card gs-modal-enter"
         style={{
           maxWidth: '540px', width: '100%', maxHeight: '80vh', overflowY: 'auto',
           padding: '2rem',
@@ -1107,7 +1137,7 @@ function IssueDetailOverlay({
                   <button
                     key={t.id}
                     disabled={transitionLoading}
-                    onClick={() => handleTransition(t.id)}
+                    onClick={() => handleTransition(t.name)}
                     style={{
                       fontSize: '0.75rem',
                       padding: '0.375rem 0.75rem',

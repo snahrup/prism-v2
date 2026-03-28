@@ -37,7 +37,6 @@ export function useMeeting() {
   const [meetingPrep, setMeetingPrep] = useState<unknown>(null);
   const [meetingDebrief, setMeetingDebrief] = useState<unknown>(null);
   const [meetingInfo, setMeetingInfo] = useState<unknown>(null);
-  const [focusDebrief, setFocusDebrief] = useState<unknown>(null);
   const [coachingCards, setCoachingCards] = useState<MeetingCoachingCard[]>([]);
   const [meetingStartedAt, setMeetingStartedAt] = useState<number>(0);
   const cardTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
@@ -90,10 +89,6 @@ export function useMeeting() {
           setCoachingCards((prev) => [...prev.slice(-4), card]);
           scheduleCardDismiss(card.id);
         }
-        if (m.type === 'focus:debrief-complete') {
-          setFocusDebrief(m.debrief);
-        }
-
         // v2 format: bus message with payload containing meeting data.
         // Check payload.kind for meeting-related reports from agents.
         if (m.type === 'report' && m.payload) {
@@ -115,7 +110,24 @@ export function useMeeting() {
       }),
     );
 
-    // 2. Subscribe to analyst suggestions — during active meetings, these contain
+    // 2. Subscribe to backend meeting phase changes (e.g. triggered by IPC from
+    //    other windows or the backend itself). Syncs local state with the
+    //    authoritative meeting state in the main process.
+    disposers.push(
+      window.prism.meeting.onPhaseChange((data) => {
+        setMeetingPhase(data.phase);
+        if (data.phase === 'active' && data.startedAt) {
+          setMeetingStartedAt(data.startedAt);
+        }
+        if (data.phase !== 'active') {
+          setCoachingCards([]);
+          for (const timer of cardTimersRef.current.values()) clearTimeout(timer);
+          cardTimersRef.current.clear();
+        }
+      }),
+    );
+
+    // 3. Subscribe to analyst suggestions — during active meetings, these contain
     //    coaching output from the ListenerAgent that should be displayed as cards.
     //    The ipc-bridge emits 'analyst:suggestion' with { suggestions: [...], text, ... }
     disposers.push(
@@ -152,6 +164,13 @@ export function useMeeting() {
     setMeetingPhase('active');
     setMeetingStartedAt(Date.now());
 
+    // Notify the backend so agents (listener, memory) react to the meeting lifecycle
+    try {
+      await window.prism.meeting.start(_info);
+    } catch {
+      // Non-critical — local state is already set, backend notification is best-effort
+    }
+
     // Read the meeting_context memory block (which the listener agent writes to)
     // to populate meetingInfo with any existing meeting data.
     try {
@@ -169,6 +188,13 @@ export function useMeeting() {
 
   const handleEndMeeting = useCallback(async () => {
     setMeetingPhase('debrief');
+
+    // Notify the backend so agents react to meeting end
+    try {
+      await window.prism.meeting.end();
+    } catch {
+      // Non-critical — continue with debrief generation regardless
+    }
 
     // Trigger debrief generation via the digest/summary pipeline.
     // The summary agent reads meeting_context, transcript_summary, etc.
@@ -198,18 +224,8 @@ export function useMeeting() {
     setMeetingInfo(null);
   }, []);
 
-  const handleDismissPrep = useCallback(() => {
-    setMeetingPhase('inactive');
-    setMeetingPrep(null);
-    setMeetingInfo(null);
-  }, []);
-
   const handleAddMeetingContext = useCallback(async (_text: string) => {
     // v2: Will be routed through chat agent
-  }, []);
-
-  const dismissFocusDebrief = useCallback(() => {
-    setFocusDebrief(null);
   }, []);
 
   const dismissCoachingCard = useCallback((id: string) => {
@@ -222,10 +238,10 @@ export function useMeeting() {
   }, []);
 
   return {
-    meetingPhase, meetingPrep, meetingDebrief, meetingInfo, focusDebrief,
+    meetingPhase, meetingPrep, meetingDebrief, meetingInfo,
     meetingStartedAt,
     coachingCards, dismissCoachingCard,
     handleStartMeeting, handleEndMeeting, handleClearMeeting,
-    handleDismissPrep, handleAddMeetingContext, dismissFocusDebrief,
+    handleAddMeetingContext,
   } as const;
 }

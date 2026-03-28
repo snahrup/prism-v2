@@ -9,7 +9,7 @@ import type { AppView } from '@shared/types';
 import {
   Mic, Users, Sparkles, Brain, Zap, BarChart3, Eye,
   LayoutList, Timer, Calendar, Mail, FileText, MessageSquare,
-  FileDigit, Settings, ChevronLeft, ChevronRight,
+  FileDigit, Settings, ChevronLeft, ChevronRight, Terminal,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -54,6 +54,7 @@ const navSections: { label: string; items: NavItem[] }[] = [
       { view: 'email', Icon: Mail, label: 'Email' },
       { view: 'email-templates', Icon: FileText, label: 'Templates' },
       { view: 'teams', Icon: MessageSquare, label: 'Teams' },
+      { view: 'status-jobs', Icon: Terminal, label: 'Status Jobs' },
     ],
   },
   {
@@ -68,16 +69,181 @@ const navSections: { label: string; items: NavItem[] }[] = [
 /** Compute status label from listening state */
 function getStatusLabel(isListening: boolean, deepgramStatus: string): string {
   if (isListening && deepgramStatus === 'connected') return 'Listening';
+  if (isListening && deepgramStatus === 'disconnected') return 'Ready';
   if (isListening) return 'Connecting...';
-  return 'Paused';
+  return 'Ready';
 }
 
 /** Compute agent-dot CSS class from listening state */
 function getStatusDotClass(isListening: boolean, deepgramStatus: string): string {
   if (isListening && deepgramStatus === 'connected') return 'agent-dot healthy active';
+  if (isListening && deepgramStatus === 'disconnected') return 'agent-dot stopped';
   if (isListening) return 'agent-dot degraded';
   return 'agent-dot stopped';
 }
+
+/* ── Inline styles as CSS-in-JS objects ───────────────────── */
+
+const sidebarStyle = (collapsed: boolean): React.CSSProperties => ({
+  width: collapsed ? '3.5rem' : '14rem',
+  background: 'var(--bg-secondary)',
+  borderRight: '1px solid var(--border-subtle)',
+  display: 'flex',
+  flexDirection: 'column',
+  height: '100vh',
+  flexShrink: 0,
+  transition: 'width var(--duration-normal) var(--ease-default)',
+});
+
+const headerStyle = (collapsed: boolean): React.CSSProperties => ({
+  padding: collapsed ? '1.5rem 0.75rem 0.75rem' : '1.5rem 1rem 0.75rem',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '0.625rem',
+  borderBottom: '1px solid var(--border-subtle)',
+});
+
+const logoRowStyle = (collapsed: boolean): React.CSSProperties => ({
+  display: 'flex',
+  alignItems: 'center',
+  gap: '0.625rem',
+  justifyContent: collapsed ? 'center' : 'flex-start',
+  WebkitAppRegion: 'drag',
+  minHeight: '2rem',
+} as React.CSSProperties);
+
+const logoBadgeStyle: React.CSSProperties = {
+  width: '2rem',
+  height: '2rem',
+  borderRadius: 'var(--radius-md)',
+  background: 'var(--accent-primary)',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  flexShrink: 0,
+  color: 'var(--text-inverse)',
+  fontSize: '0.9375rem',
+  fontWeight: 700,
+  fontFamily: 'var(--font-ui)',
+  letterSpacing: '-0.02em',
+};
+
+const logoTextStyle: React.CSSProperties = {
+  fontWeight: 700,
+  fontSize: '1rem',
+  letterSpacing: '-0.02em',
+  color: 'var(--text-primary)',
+  whiteSpace: 'nowrap',
+  fontFamily: 'var(--font-ui)',
+};
+
+const statusBarStyle: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: '0.5rem',
+  padding: '0.4375rem 0.5rem',
+  borderRadius: 'var(--radius-sm)',
+  background: 'var(--bg-tertiary)',
+  fontSize: '0.75rem',
+  color: 'var(--text-secondary)',
+  fontFamily: 'var(--font-ui)',
+};
+
+const suggestionPillStyle = (count: number): React.CSSProperties => ({
+  marginLeft: 'auto',
+  fontSize: '0.6875rem',
+  fontWeight: count > 0 ? 600 : 400,
+  color: count > 0 ? 'var(--accent-primary)' : 'var(--text-tertiary)',
+  background: count > 0 ? 'var(--accent-primary-muted)' : 'transparent',
+  borderRadius: 'var(--radius-sm)',
+  padding: count > 0 ? '0.0625rem 0.375rem' : '0',
+  minWidth: count > 0 ? '1.25rem' : 'auto',
+  textAlign: 'center',
+  transition: 'all var(--duration-fast)',
+});
+
+const navStyle = (collapsed: boolean): React.CSSProperties => ({
+  flex: 1,
+  overflowY: 'auto',
+  overflowX: 'hidden',
+  padding: collapsed ? '0.625rem 0.25rem' : '0.625rem 0.5rem',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '0.5rem',
+});
+
+const sectionLabelStyle = (isFirst: boolean): React.CSSProperties => ({
+  padding: '0 0.5rem',
+  paddingTop: isFirst ? '0' : '0.375rem',
+  marginBottom: '0.3125rem',
+  borderTop: isFirst ? 'none' : '1px solid var(--border-subtle)',
+  fontSize: '0.6875rem',
+  fontWeight: 500,
+  textTransform: 'uppercase',
+  letterSpacing: '0.05em',
+  color: 'var(--text-tertiary)',
+  whiteSpace: 'nowrap',
+  fontFamily: 'var(--font-ui)',
+});
+
+const navItemStyle = (collapsed: boolean, isActive: boolean): React.CSSProperties => ({
+  position: 'relative',
+  display: 'flex',
+  alignItems: 'center',
+  gap: collapsed ? 0 : '0.625rem',
+  padding: collapsed ? '0.5625rem' : '0.5625rem 0.75rem',
+  justifyContent: collapsed ? 'center' : 'flex-start',
+  borderRadius: 'var(--radius-md)',
+  border: 'none',
+  cursor: 'pointer',
+  width: '100%',
+  textAlign: 'left',
+  fontSize: '0.8125rem',
+  fontFamily: 'var(--font-ui)',
+  fontWeight: isActive ? 500 : 400,
+  color: isActive ? 'var(--accent-primary)' : 'var(--text-tertiary)',
+  background: isActive
+    ? 'color-mix(in srgb, var(--accent-primary) 12%, transparent)'
+    : 'transparent',
+  transition: 'background var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default)',
+  whiteSpace: 'nowrap',
+  overflow: 'hidden',
+});
+
+const activeBarStyle: React.CSSProperties = {
+  position: 'absolute',
+  left: 0,
+  top: '50%',
+  transform: 'translateY(-50%)',
+  width: '0.1875rem',
+  height: '1rem',
+  borderRadius: '0 2px 2px 0',
+  background: 'var(--accent-primary)',
+};
+
+const collapseBarStyle = (collapsed: boolean): React.CSSProperties => ({
+  padding: collapsed ? '0.5rem 0.25rem' : '0.5rem',
+  borderTop: '1px solid var(--border-subtle)',
+});
+
+const collapseButtonStyle: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: '0.5rem',
+  width: '100%',
+  padding: '0.5rem',
+  borderRadius: 'var(--radius-md)',
+  border: 'none',
+  cursor: 'pointer',
+  background: 'transparent',
+  color: 'var(--text-tertiary)',
+  fontSize: '0.8125rem',
+  fontFamily: 'var(--font-ui)',
+  transition: 'background var(--duration-fast) var(--ease-default), color var(--duration-fast) var(--ease-default)',
+};
+
+/* ── Component ────────────────────────────────────────────── */
 
 export default function AppSidebar() {
   const { view, setView, isListening, deepgramStatus, suggestions } = usePrismState();
@@ -108,46 +274,13 @@ export default function AppSidebar() {
   const statusDotClass = getStatusDotClass(isListening, deepgramStatus);
 
   return (
-    <aside
-      aria-label="Main navigation"
-      style={{
-        width: collapsed ? '3.5rem' : '14rem',
-        background: 'var(--bg-secondary)',
-        borderRight: '1px solid var(--border-subtle)',
-        display: 'flex',
-        flexDirection: 'column',
-        height: '100vh',
-        flexShrink: 0,
-        transition: 'width var(--duration-normal) var(--ease-default)',
-      }}
-    >
-      {/* Drag region + Logo */}
-      <div style={{
-        padding: collapsed ? '0.75rem 0.5rem 0.5rem' : '0.75rem 0.75rem 0.5rem',
-        display: 'flex', flexDirection: 'column', gap: '0.5rem',
-      }}>
-        <div style={{
-          display: 'flex', alignItems: 'center',
-          gap: '0.5rem',
-          justifyContent: collapsed ? 'center' : 'flex-start',
-          WebkitAppRegion: 'drag',
-          minHeight: '1.75rem',
-        } as React.CSSProperties}>
-          <div
-            aria-hidden="true"
-            style={{
-              width: '1.75rem', height: '1.75rem', borderRadius: 'var(--radius-sm)',
-              background: 'var(--accent-primary)', display: 'flex',
-              alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-              color: 'white', fontSize: '0.875rem', fontWeight: 700,
-            }}
-          >P</div>
+    <aside aria-label="Main navigation" style={sidebarStyle(collapsed)}>
+      {/* Header — logo + status */}
+      <div style={headerStyle(collapsed)}>
+        <div style={logoRowStyle(collapsed)}>
+          <div aria-hidden="true" style={logoBadgeStyle}>P</div>
           {!collapsed && (
-            <span className="ui-text" style={{
-              fontWeight: 600, fontSize: '0.875rem',
-              letterSpacing: '-0.01em', color: 'var(--text-primary)',
-              whiteSpace: 'nowrap',
-            }}>Prism</span>
+            <span className="ui-text" style={logoTextStyle}>Prism</span>
           )}
         </div>
 
@@ -164,44 +297,29 @@ export default function AppSidebar() {
           <div
             role="status"
             aria-label={`${statusLabel}, ${suggestions.length} suggestions`}
-            style={{
-              display: 'flex', alignItems: 'center', gap: '0.5rem',
-              padding: '0.375rem 0.5rem', borderRadius: 'var(--radius-sm)',
-              background: 'var(--bg-tertiary)', fontSize: '0.75rem',
-              color: 'var(--text-secondary)',
-            }}
+            style={statusBarStyle}
           >
-            <span
-              className={statusDotClass}
-              aria-hidden="true"
-            />
+            <span className={statusDotClass} aria-hidden="true" />
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {statusLabel}
             </span>
-            <span style={{ marginLeft: 'auto', color: 'var(--text-tertiary)' }}>{suggestions.length}</span>
+            <span style={suggestionPillStyle(suggestions.length)}>
+              {suggestions.length}
+            </span>
           </div>
         )}
       </div>
 
       {/* Navigation */}
-      <nav
-        aria-label="Sidebar"
-        style={{
-          flex: 1, overflowY: 'auto', overflowX: 'hidden',
-          padding: collapsed ? '0 0.25rem' : '0 0.5rem',
-          display: 'flex', flexDirection: 'column', gap: '0.75rem',
-        }}
-      >
-        {navSections.map((section) => (
+      <nav aria-label="Sidebar" style={navStyle(collapsed)}>
+        {navSections.map((section, sectionIdx) => (
           <div key={section.label} role="group" aria-label={section.label}>
             {!collapsed && (
-              <p className="ui-text" aria-hidden="true" style={{
-                padding: '0 0.5rem', marginBottom: '0.25rem',
-                fontSize: '0.625rem', fontWeight: 500,
-                textTransform: 'uppercase', letterSpacing: '0.05em',
-                color: 'var(--text-tertiary)',
-                whiteSpace: 'nowrap',
-              }}>
+              <p
+                className="ui-text"
+                aria-hidden="true"
+                style={sectionLabelStyle(sectionIdx === 0)}
+              >
                 {section.label}
               </p>
             )}
@@ -216,39 +334,19 @@ export default function AppSidebar() {
                     title={collapsed ? item.label : undefined}
                     aria-current={isActive ? 'page' : undefined}
                     aria-label={collapsed ? item.label : undefined}
-                    style={{
-                      position: 'relative',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: collapsed ? 0 : '0.625rem',
-                      padding: collapsed ? '0.5rem' : '0.5rem 0.75rem',
-                      justifyContent: collapsed ? 'center' : 'flex-start',
-                      borderRadius: 'var(--radius-md)',
-                      border: 'none',
-                      cursor: 'pointer',
-                      width: '100%',
-                      textAlign: 'left',
-                      fontSize: '0.8125rem',
-                      fontFamily: 'var(--font-ui)',
-                      fontWeight: isActive ? 500 : 400,
-                      color: isActive ? 'var(--accent-primary)' : 'var(--text-tertiary)',
-                      background: isActive ? 'var(--accent-primary-muted)' : 'transparent',
-                      transition: 'all var(--duration-fast)',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                    }}
+                    style={navItemStyle(collapsed, isActive)}
                     onMouseEnter={(e) => {
-                      if (view !== item.view) {
+                      if (!isActive) {
                         e.currentTarget.style.background = 'var(--bg-tertiary)';
                         e.currentTarget.style.color = 'var(--text-primary)';
                       }
                     }}
                     onMouseLeave={(e) => {
-                      if (view !== item.view) {
+                      if (!isActive) {
                         e.currentTarget.style.background = 'transparent';
                         e.currentTarget.style.color = 'var(--text-tertiary)';
                       } else {
-                        e.currentTarget.style.background = 'var(--accent-primary-muted)';
+                        e.currentTarget.style.background = 'color-mix(in srgb, var(--accent-primary) 12%, transparent)';
                         e.currentTarget.style.color = 'var(--accent-primary)';
                       }
                     }}
@@ -264,13 +362,7 @@ export default function AppSidebar() {
                         {item.label}
                       </span>
                     )}
-                    {isActive && (
-                      <div aria-hidden="true" style={{
-                        position: 'absolute', left: 0, top: '50%', transform: 'translateY(-50%)',
-                        width: '0.1875rem', height: '1rem', borderRadius: '0 2px 2px 0',
-                        background: 'var(--accent-primary)',
-                      }} />
-                    )}
+                    {isActive && <div aria-hidden="true" style={activeBarStyle} />}
                   </button>
                 );
               })}
@@ -280,29 +372,31 @@ export default function AppSidebar() {
       </nav>
 
       {/* Collapse toggle */}
-      <div style={{
-        padding: collapsed ? '0.5rem 0.25rem' : '0.5rem',
-        borderTop: '1px solid var(--border-subtle)',
-      }}>
+      <div style={collapseBarStyle(collapsed)}>
         <button
           onClick={toggleCollapse}
           aria-expanded={!collapsed}
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          style={{
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            gap: '0.5rem', width: '100%',
-            padding: '0.5rem', borderRadius: 'var(--radius-md)',
-            border: 'none', cursor: 'pointer',
-            background: 'transparent', color: 'var(--text-tertiary)',
-            fontSize: '0.8125rem', fontFamily: 'var(--font-ui)',
-            transition: 'background var(--duration-fast)',
+          style={collapseButtonStyle}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.background = 'var(--bg-tertiary)';
+            e.currentTarget.style.color = 'var(--text-secondary)';
           }}
-          onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg-tertiary)'; }}
-          onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.background = 'transparent';
+            e.currentTarget.style.color = 'var(--text-tertiary)';
+          }}
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
-          {collapsed ? <ChevronRight size={14} strokeWidth={1.5} aria-hidden="true" /> : <ChevronLeft size={14} strokeWidth={1.5} aria-hidden="true" />}
-          {!collapsed && <span>Collapse</span>}
+          {collapsed
+            ? <ChevronRight size={14} strokeWidth={1.5} aria-hidden="true" />
+            : <ChevronLeft size={14} strokeWidth={1.5} aria-hidden="true" />
+          }
+          {!collapsed && (
+            <span style={{ transition: 'opacity var(--duration-fast)' }}>
+              {collapsed ? 'Expand' : 'Collapse'}
+            </span>
+          )}
         </button>
       </div>
     </aside>

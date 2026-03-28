@@ -41,8 +41,6 @@ export function useDigest({
   const [bgDigestStatus, setBgDigestStatus] = useState<
     null | 'running' | { success: boolean; detail: string; timestamp: number }
   >(null);
-  const [isSyncing, setIsSyncing] = useState(false);
-
   const bgDigestBusyRef = useRef(false);
   const lastBgDigestRef = useRef(0);
   const lastDigestedCountRef = useRef(0);
@@ -188,29 +186,11 @@ export function useDigest({
     return () => clearInterval(interval);
   }, [runBackgroundDigest, getTranscriptSnapshot]);
 
-  // Sync digest to Notion via Chat Agent directive
-  const syncToNotion = useCallback(async () => {
-    if (isSyncing || !digestText) return;
-    setIsSyncing(true);
-    try {
-      await window.prism.chat.send({
-        text: `NOTION UPDATE: Session Digest\n\n${digestText}`,
-      });
-      addSuggestion('Digest synced to Notion.');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Notion sync failed';
-      pushError(msg);
-    } finally {
-      setIsSyncing(false);
-    }
-  }, [isSyncing, digestText, addSuggestion, pushError]);
-
   return {
     digestText, setDigestText,
     isDigesting, setIsDigesting,
     digestPipeline, setDigestPipeline,
     bgDigestStatus,
-    isSyncing,
-    generateDigest, runBackgroundDigest, syncToNotion,
+    generateDigest, runBackgroundDigest,
   } as const;
 }

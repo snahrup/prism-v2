@@ -360,7 +360,7 @@ export class DeepgramClient extends EventEmitter {
     }
 
     // Determine speaker via majority vote across all words
-    // Deepgram speaker IDs are arbitrary — don't assume 0 = mic owner
+    // Speaker 0 (displayed as "Speaker 1") is the mic owner — mapped to "Steve"
     let speaker = 'Unknown';
     if (alt.words?.length) {
       const votes: Record<number, number> = {};
@@ -374,7 +374,8 @@ export class DeepgramClient extends EventEmitter {
         const winnerId = Number(
           entries.sort((a, b) => (b[1] as number) - (a[1] as number))[0][0],
         );
-        speaker = `Speaker ${winnerId + 1}`; // 1-indexed for readability
+        // Speaker 0 = mic owner = Steve. Others get numbered labels.
+        speaker = winnerId === 0 ? 'Steve' : `Speaker ${winnerId + 1}`;
       }
     }
 

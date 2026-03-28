@@ -93,11 +93,56 @@ export function actionRoutes(deps: CoreDependencies): Hono {
     }
   });
 
-  // POST /actions/:id/approve — approve a pending action
-  app.post('/:id/approve', (c) => {
+  // POST /actions — create a new action card
+  app.post('/', async (c) => {
+    try {
+      const body = await c.req.json() as {
+        type: string;
+        source?: string;
+        title: string;
+        description: string;
+        riskLevel?: string;
+        payload?: Record<string, unknown>;
+        reasoning?: string;
+      };
+
+      if (!body.type || !body.title || !body.description) {
+        return c.json(err('Missing required fields: type, title, description', 400), 400);
+      }
+
+      if (deps.actionExecutor) {
+        const action = deps.actionExecutor.createAction({
+          type: body.type,
+          source: body.source ?? 'chat',
+          title: body.title,
+          description: body.description,
+          riskLevel: body.riskLevel ?? 'medium',
+          payload: body.payload ?? {},
+          reasoning: body.reasoning,
+        });
+        return c.json(ok(action), 201);
+      }
+
+      // Fallback: direct DB insert if ActionExecutor not wired
+      const id = `act-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const now = Date.now();
+      deps.db.core.prepare(`
+        INSERT INTO actions (id, type, source, title, description, risk_level, status, payload, reasoning, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'pending-approval', ?, ?, ?)
+      `).run(id, body.type, body.source ?? 'chat', body.title, body.description,
+        body.riskLevel ?? 'medium', JSON.stringify(body.payload ?? {}), body.reasoning ?? null, now);
+
+      const row = deps.db.core.prepare('SELECT * FROM actions WHERE id = ?').get(id) as ActionRow;
+      return c.json(ok(rowToAction(row)), 201);
+    } catch (e) {
+      return c.json(err(`Failed to create action: ${e}`), 500);
+    }
+  });
+
+  // POST /actions/:id/approve — approve a pending action and execute it
+  app.post('/:id/approve', async (c) => {
     try {
       const id = c.req.param('id');
-      const now = Date.now();
 
       const row = deps.db.core
         .prepare('SELECT * FROM actions WHERE id = ?')
@@ -111,6 +156,15 @@ export function actionRoutes(deps: CoreDependencies): Hono {
         return c.json(err(`Action is in status "${row.status}", cannot approve`, 409), 409);
       }
 
+      // If ActionExecutor is available, use it for approve + execute
+      if (deps.actionExecutor) {
+        await deps.actionExecutor.approveAndExecute(id);
+        const updated = deps.db.core.prepare('SELECT * FROM actions WHERE id = ?').get(id) as ActionRow;
+        return c.json(ok(rowToAction(updated)));
+      }
+
+      // Fallback: just update status
+      const now = Date.now();
       deps.db.core.prepare(`
         UPDATE actions SET status = 'approved', resolved_at = ?, resolved_by = 'human'
         WHERE id = ?

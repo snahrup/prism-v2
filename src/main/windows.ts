@@ -28,6 +28,7 @@ export const MAIN_MIN_HEIGHT = 600;
 
 export const WIDGET_WIDTH = 380;
 export const WIDGET_COLLAPSED_HEIGHT = 56;
+export const WIDGET_TOAST_HEIGHT = 140; // collapsed pill + toast bubble
 export const WIDGET_EXPANDED_HEIGHT = 520;
 
 export const BAR_WIDTH = 600;
@@ -68,7 +69,9 @@ export function createMainWindow(): BrowserWindow {
     minHeight: MAIN_MIN_HEIGHT,
     title: 'Prism',
     frame: false,
-    backgroundColor: '#1a1714',
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
     show: false,
     webPreferences: {
       preload: PRELOAD,
@@ -266,6 +269,31 @@ export function setWidgetExpanded(expanded: boolean): void {
 
   // Update bottom anchor after resize
   widgetBottomY = newY + newHeight;
+}
+
+let widgetToastActive = false;
+
+export function setWidgetToastVisible(visible: boolean): void {
+  if (!widgetWindow || widgetWindow.isDestroyed()) return;
+  if (visible === widgetToastActive) return;
+  if (widgetIsExpanded) return; // don't show toast when already expanded
+
+  widgetToastActive = visible;
+  const [x, currentY] = widgetWindow.getPosition();
+  const newHeight = visible ? WIDGET_TOAST_HEIGHT : WIDGET_COLLAPSED_HEIGHT;
+
+  // Expand upward (decrease Y) to show toast below pill without going off-screen bottom
+  const heightDelta = newHeight - (visible ? WIDGET_COLLAPSED_HEIGHT : WIDGET_TOAST_HEIGHT);
+  const newY = currentY - heightDelta;
+
+  widgetWindow.setBounds({
+    x,
+    y: Math.max(0, newY),
+    width: WIDGET_WIDTH,
+    height: newHeight,
+  });
+
+  widgetBottomY = Math.max(0, newY) + newHeight;
 }
 
 export function setWidgetVisible(visible: boolean): void {

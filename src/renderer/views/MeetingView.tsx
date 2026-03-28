@@ -67,13 +67,13 @@ export function MeetingView({
   }
 
   return (
-    <div className="prism-grid-bg" style={{
+    <div className="prism-grid-bg gs-page-enter" style={{
       display: 'flex', flexDirection: 'column', alignItems: 'center',
       padding: 'var(--space-xl)', height: '100%', gap: 'var(--space-lg)',
       overflowY: 'auto',
     }}>
       {/* Phase Header */}
-      <div style={{ textAlign: 'center' }}>
+      <div className="gs-hero-enter" style={{ textAlign: 'center' }}>
         <h1 className="ui-text" style={{
           fontSize: '1.5rem', fontWeight: 600, color: 'var(--text-primary)',
           marginBottom: 'var(--space-xs)',
@@ -91,10 +91,11 @@ export function MeetingView({
 
       {/* Meeting info banner — shown in prep and active phases when meetingInfo is available */}
       {meetingInfo && (meetingPhase === 'prep' || meetingPhase === 'active') && (
-        <div className="prism-card" style={{
+        <div className="prism-card gs-stagger-card" style={{
           padding: 'var(--space-md)', maxWidth: '40rem', width: '100%',
           borderLeft: '3px solid var(--accent-primary)',
-        }}>
+          '--i': 0,
+        } as React.CSSProperties}>
           <h3 className="ui-text" style={{
             fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-tertiary)',
             textTransform: 'uppercase', letterSpacing: '0.05em',
@@ -111,10 +112,11 @@ export function MeetingView({
 
       {/* Phase-specific content */}
       {meetingPhase === 'inactive' && (
-        <div className="prism-card" style={{
+        <div className="prism-card gs-stagger-card" style={{
           padding: 'var(--space-lg)', maxWidth: '30rem', width: '100%',
           textAlign: 'center',
-        }}>
+          '--i': 1,
+        } as React.CSSProperties}>
           <p className="ai-text" style={{
             fontSize: '0.875rem', color: 'var(--text-secondary)',
             marginBottom: 'var(--space-md)',
@@ -135,9 +137,10 @@ export function MeetingView({
       )}
 
       {meetingPhase === 'prep' && meetingPrep && (
-        <div className="prism-card" style={{
+        <div className="prism-card gs-stagger-card" style={{
           padding: 'var(--space-lg)', maxWidth: '40rem', width: '100%',
-        }}>
+          '--i': 1,
+        } as React.CSSProperties}>
           <h2 className="ui-text" style={{
             fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)',
             marginBottom: 'var(--space-sm)',
@@ -157,7 +160,7 @@ export function MeetingView({
           <MeetingCoachingCards cards={coachingCards} onDismiss={onDismissCard} />
 
           {/* Meeting timer */}
-          <div className="prism-card" style={{ padding: 'var(--space-md)', textAlign: 'center', width: '100%' }}>
+          <div className="prism-card gs-stagger-card" style={{ padding: 'var(--space-md)', textAlign: 'center', width: '100%', '--i': 1 } as React.CSSProperties}>
             <span className="mono-text" style={{ fontSize: '2rem', color: 'var(--accent-primary)' }}>
               {formatElapsed(elapsed)}
             </span>
@@ -179,9 +182,10 @@ export function MeetingView({
       )}
 
       {(meetingPhase === 'debrief' || meetingPhase === 'debrief-complete') && (
-        <div className="prism-card" style={{
+        <div className="prism-card gs-stagger-card" style={{
           padding: 'var(--space-lg)', maxWidth: '40rem', width: '100%',
-        }}>
+          '--i': 1,
+        } as React.CSSProperties}>
           <h2 className="ui-text" style={{
             fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)',
             marginBottom: 'var(--space-sm)',

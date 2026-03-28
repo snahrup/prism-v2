@@ -2,6 +2,7 @@
 // Handles: registration, start/stop, health polling, auto-restart
 // with backoff, and health persistence to SQLite.
 
+import { EventEmitter } from 'events';
 import type Database from 'better-sqlite3';
 import type { AgentId, AgentStatus, AgentHealth } from '../../shared/agent-types';
 import type { AgentBus } from '../bus/agent-bus';
@@ -16,7 +17,7 @@ interface RestartWindow {
 
 // ── AgentSupervisor ─────────────────────────────────────────────
 
-export class AgentSupervisor {
+export class AgentSupervisor extends EventEmitter {
   private agents = new Map<AgentId, BaseAgent>();
   private healthPollInterval: ReturnType<typeof setInterval> | null = null;
   private restartCounts = new Map<AgentId, RestartWindow>();
@@ -35,6 +36,7 @@ export class AgentSupervisor {
   private static readonly RESTART_WINDOW_MS = 600_000; // 10 min
 
   constructor({ bus, db }: { bus: AgentBus; db: Database.Database }) {
+    super();
     this.bus = bus;
     this.db = db;
 
@@ -166,13 +168,15 @@ export class AgentSupervisor {
     // Reset circuit breaker so agent gets a fresh start
     agent.resetCircuitBreaker();
 
-    this.bus.broadcast('system', 'session-event', {
+    const restartEvent = {
       type: 'agent:restarting',
       agentId,
       attempt: window.count,
       maxAttempts: AgentSupervisor.MAX_RESTARTS_PER_WINDOW,
       timestamp: now,
-    });
+    };
+    this.bus.broadcast('system', 'session-event', restartEvent);
+    this.emit('agent:restarting', restartEvent);
 
     // Start
     agent.setStatus('healthy');
@@ -294,13 +298,20 @@ export class AgentSupervisor {
       if (newStatus !== prevStatus) {
         agent.setStatus(newStatus);
 
-        this.bus.broadcast('system', 'session-event', {
+        const healthEvent = {
           type: 'agent:health-changed',
           agentId,
           from: prevStatus,
           to: newStatus,
           timestamp: now,
-        });
+        };
+        this.bus.broadcast('system', 'session-event', healthEvent);
+        this.emit('agent:health-changed', healthEvent);
+
+        // Also emit circuit-changed when the circuit breaker state drives the transition
+        if (circuitOpen) {
+          this.emit('agent:circuit-changed', healthEvent);
+        }
       }
 
       // Persist to DB

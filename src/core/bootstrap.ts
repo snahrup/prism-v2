@@ -93,6 +93,10 @@ import { MockScreenshotService } from './integrations/screenshot';
 import type { ScreenshotService as ScreenshotServiceInterface } from './integrations/screenshot';
 import { GraphRAGClient } from './integrations/graphrag';
 
+// Actions pipeline
+import { ActionExecutor } from './actions/executor';
+import { InsightConverter } from './actions/insight-converter';
+
 // MCP
 import { PrismMCPServer } from './api/mcp-server';
 
@@ -202,6 +206,10 @@ export interface CoreServices {
 
   // Proactive rules engine
   proactiveEngine: ProactiveEngine;
+
+  // Action execution pipeline
+  actionExecutor: ActionExecutor;
+  insightConverter: InsightConverter;
 
   // Intervention ledger + approvals
   interventionStore: InterventionStore;
@@ -838,6 +846,23 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
   });
   console.log('[Prism v2] ProactiveEngine initialized.');
 
+  // ── 9.7. Initialize action execution pipeline ─────────────────
+  const actionExecutor = new ActionExecutor({
+    db: coreDb,
+    toolRegistry,
+    observationLog,
+    bus,
+  });
+
+  const insightConverter = new InsightConverter({
+    bus,
+    actionExecutor,
+    observationLog,
+    workingMemory,
+  });
+
+  console.log('[Prism v2] ActionExecutor + InsightConverter initialized.');
+
   // ── 10. Create all 6 agents via factory ───────────────────────
   //
   // createAllAgents expects BaseAgentDeps + directiveRegistry.
@@ -906,6 +931,11 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
   // Start proactive engine
   proactiveEngine.start();
 
+  // Start action execution pipeline
+  actionExecutor.start(5000);
+  insightConverter.start();
+  console.log('[Prism v2] Action pipeline started — executor polling, insight converter listening.');
+
   // Start context assembler (ticks every 30s to assemble hierarchical memory context)
   contextAssembler.start();
   console.log('[Prism v2] ContextAssembler started — tick every 30s.');
@@ -940,6 +970,8 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
     sessionStore,
     persistentStore,
     configStore: null,
+    // Action execution pipeline
+    actionExecutor,
     // Integration clients for API routes
     jira,
     msGraph,
@@ -1110,6 +1142,8 @@ export async function bootstrapCore(config: PrismSettings): Promise<CoreServices
     taskStore,
     emailTemplateStore,
     proactiveEngine,
+    actionExecutor,
+    insightConverter,
     interventionStore,
     approvalStore,
     knowledgeStore,
@@ -1158,6 +1192,15 @@ export async function shutdownCore(services: CoreServices): Promise<void> {
     console.log('[Prism v2] Proactive engine stopped.');
   } catch (err) {
     console.error('[Prism v2] Proactive engine stop failed:', err);
+  }
+
+  // 1.62. Stop action execution pipeline
+  try {
+    services.actionExecutor?.stop();
+    services.insightConverter?.stop();
+    console.log('[Prism v2] Action pipeline stopped.');
+  } catch (err) {
+    console.error('[Prism v2] Action pipeline stop failed:', err);
   }
 
   // 1.65. Stop context assembler
